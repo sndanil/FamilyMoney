@@ -43,6 +43,9 @@ public partial class IconBadge : UserControl
     public static readonly StyledProperty<bool> CollapseWhenEmptyProperty =
         AvaloniaProperty.Register<IconBadge, bool>(nameof(CollapseWhenEmpty), false);
 
+    public static readonly StyledProperty<bool> ShowBackgroundProperty =
+        AvaloniaProperty.Register<IconBadge, bool>(nameof(ShowBackground), true);
+
     public IconBadge()
     {
         InitializeComponent();
@@ -106,6 +109,13 @@ public partial class IconBadge : UserControl
         set => SetValue(CollapseWhenEmptyProperty, value);
     }
 
+    /// <summary>Показывать ли фон значка. Отключается, например, в карточках истории.</summary>
+    public bool ShowBackground
+    {
+        get => GetValue(ShowBackgroundProperty);
+        set => SetValue(ShowBackgroundProperty, value);
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -116,7 +126,8 @@ public partial class IconBadge : UserControl
             || change.Property == FallbackProperty
             || change.Property == BadgeSizeProperty
             || change.Property == ShowFallbackProperty
-            || change.Property == CollapseWhenEmptyProperty)
+            || change.Property == CollapseWhenEmptyProperty
+            || change.Property == ShowBackgroundProperty)
         {
             UpdateVisual();
         }
@@ -159,7 +170,7 @@ public partial class IconBadge : UserControl
             var image = DecodeImage(data);
             if (image is not null)
             {
-                BaseLayer.IsVisible = true;
+                BaseLayer.IsVisible = ShowBackground;
                 ImageLayer.Source = image;
                 ImageLayer.IsVisible = true;
                 return;
@@ -178,7 +189,7 @@ public partial class IconBadge : UserControl
                     : new Thickness(size * 0.08);
                 PackLayer.IsVisible = true;
                 ColorLayer.Background = new SolidColorBrush(ParseColor(asset.Background, Colors.White));
-                ColorLayer.IsVisible = true;
+                ColorLayer.IsVisible = ShowBackground;
                 return;
             }
 
@@ -229,18 +240,24 @@ public partial class IconBadge : UserControl
         GlyphLayer.Kind = kind;
         GlyphLayer.Width = size * 0.56;
         GlyphLayer.Height = size * 0.56;
+        GlyphLayer.Foreground = ShowBackground
+            ? Brushes.White
+            : new SolidColorBrush(ParseColor(IconColor, Color.Parse(IconColorHelper.Accent)));
         GlyphLayer.IsVisible = true;
         ColorLayer.Background = new SolidColorBrush(ParseColor(IconColor, Color.Parse(IconColorHelper.Accent)));
-        ColorLayer.IsVisible = true;
+        ColorLayer.IsVisible = ShowBackground;
     }
 
     private void ApplyLetter(string letter, double size)
     {
         LetterLayer.Text = letter;
         LetterLayer.FontSize = letter.Length > 1 ? size * 0.38 : size * 0.52;
+        LetterLayer.Foreground = ShowBackground
+            ? Brushes.White
+            : new SolidColorBrush(ParseColor(IconColor, Color.Parse(IconColorHelper.Accent)));
         LetterLayer.IsVisible = true;
         ColorLayer.Background = new SolidColorBrush(ParseColor(IconColor, Color.Parse(IconColorHelper.Accent)));
-        ColorLayer.IsVisible = true;
+        ColorLayer.IsVisible = ShowBackground;
     }
 
     private void HideAll()

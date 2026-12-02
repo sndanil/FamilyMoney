@@ -184,7 +184,8 @@
                                             Icon="{Binding Category.Icon}"
                                             IconColor="{Binding Category.IconColor}"
                                             EntityName="{Binding Category.Name}"
-                                            Fallback="{x:Static icons:MaterialIconKind.TagOutline}" />
+                                            Fallback="{x:Static icons:MaterialIconKind.TagOutline}"
+                                            ShowBackground="False" />
 
                         <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                           <WrapPanel Orientation="Horizontal" ItemSpacing="6">

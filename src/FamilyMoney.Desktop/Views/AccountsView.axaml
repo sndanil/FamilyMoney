@@ -203,6 +203,7 @@
 									Fallback="{x:Static icons:MaterialIconKind.FolderOutline}"
 									BadgeSize="28"
 									ShowFallback="False"
+									ShowBackground="False"
 									CollapseWhenEmpty="True"
 									Margin="10 5 0 5"
 									VerticalAlignment="Center" />
@@ -298,6 +299,7 @@
 														Fallback="{x:Static icons:MaterialIconKind.WalletOutline}"
 														BadgeSize="32"
 														ShowFallback="False"
+														ShowBackground="False"
 														Margin="10 5 0 5"
 														VerticalAlignment="Center">
 										<controls:IconBadge.IsVisible>
@@ -345,6 +347,7 @@
 															Fallback="{x:Static icons:MaterialIconKind.FolderOutline}"
 															BadgeSize="32"
 															ShowFallback="False"
+															ShowBackground="False"
 															CollapseWhenEmpty="True"
 															Margin="10 5 0 5"
 															VerticalAlignment="Center" />
@@ -437,6 +440,7 @@
 																	Fallback="{x:Static icons:MaterialIconKind.WalletOutline}"
 																	BadgeSize="28"
 																	ShowFallback="False"
+																	ShowBackground="False"
 																	CollapseWhenEmpty="True"
 																	Margin="10 5 0 5"
 																	VerticalAlignment="Center" />
@@ -487,6 +491,7 @@
 									Fallback="{x:Static icons:MaterialIconKind.WalletOutline}"
 									BadgeSize="32"
 									ShowFallback="False"
+									ShowBackground="False"
 									CollapseWhenEmpty="True"
 									Margin="10 5 0 5"
 									VerticalAlignment="Center" />

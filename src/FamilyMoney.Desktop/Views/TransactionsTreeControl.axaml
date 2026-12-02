@@ -178,6 +178,7 @@
 														Icon="{Binding Category.Icon}"
 														IconColor="{Binding Category.IconColor}"
 														EntityName="{Binding Category.Name}"
+									ShowBackground="False"
 														Fallback="{x:Static icons:MaterialIconKind.TagOutline}"
 														VerticalAlignment="Center" />
 									<TextBlock Classes="Name" Text="{Binding Category.Name}" />

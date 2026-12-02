@@ -129,6 +129,7 @@
                             Fallback="{x:Static icons:MaterialIconKind.FolderOutline}"
                             BadgeSize="28"
                             ShowFallback="False"
+                            ShowBackground="False"
                             CollapseWhenEmpty="True"
                             Margin="10 5 0 5"
                             VerticalAlignment="Center" />
@@ -207,10 +208,11 @@
                                       Icon="{Binding Icon}"
                                       IconColor="{Binding IconColor}"
                                       EntityName="{Binding Name}"
-                                      Fallback="{x:Static icons:MaterialIconKind.WalletOutline}"
-                                      BadgeSize="30"
-                                      ShowFallback="False"
-                                      CollapseWhenEmpty="True"
+                                       Fallback="{x:Static icons:MaterialIconKind.WalletOutline}"
+                                       BadgeSize="30"
+                                       ShowFallback="False"
+                                       ShowBackground="False"
+                                       CollapseWhenEmpty="True"
                                       Margin="10 5 0 5"
                                       VerticalAlignment="Center" />
                   <StackPanel Grid.Column="2"
@@ -292,6 +294,7 @@
                                             Fallback="{x:Static icons:MaterialIconKind.WalletOutline}"
                                             BadgeSize="28"
                                             ShowFallback="False"
+                                            ShowBackground="False"
                                             CollapseWhenEmpty="True"
                                             Margin="8 5 0 5"
                                             VerticalAlignment="Center" />
