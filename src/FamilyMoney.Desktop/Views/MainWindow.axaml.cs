@@ -142,4 +142,46 @@ public partial class MainWindow : Window
         var window = new PeerSyncWindow { DataContext = host };
         await window.ShowDialog(this);
     }
+
+    private void OnAddTagToSelectionClick(object? sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(MultiSelectTagTextBox.Text))
+        {
+            return;
+        }
+
+        ApplyTagToSelection(MultiSelectTagTextBox.Text);
+    }
+
+    private void OnRecentMassTagClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button)
+        {
+            return;
+        }
+
+        var tag = button.DataContext as string ?? button.Content as string;
+        if (!string.IsNullOrWhiteSpace(tag))
+        {
+            ApplyTagToSelection(tag);
+        }
+    }
+
+    private void ApplyTagToSelection(string tag)
+    {
+        if (DataContext is not MainViewModel viewModel)
+        {
+            return;
+        }
+
+        viewModel.Transactions.AddTagToSelectedTransactionsCommand.Execute(tag);
+        MultiSelectTagTextBox.Text = string.Empty;
+        MultiSelectTagButton.Flyout?.Hide();
+    }
+
+    private void OnCancelAddTagToSelectionClick(object? sender, RoutedEventArgs e)
+    {
+        MultiSelectTagTextBox.Text = string.Empty;
+        MultiSelectTagButton.Flyout?.Hide();
+    }
 }

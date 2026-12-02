@@ -10,7 +10,9 @@ using FamilyMoney.Utils;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace FamilyMoney.ViewModels;
@@ -67,6 +69,10 @@ public partial class TransactionsViewModel : ViewModelBase
     [ObservableProperty]
     public partial ObservableCollection<TransactionsByDatesGroup> TransactionsDyDates { get; set; } = [];
 
+    public ObservableCollection<string> RecentAppliedTags { get; } = [];
+
+    public bool HasRecentAppliedTags => RecentAppliedTags.Count > 0;
+
     [ObservableProperty]
     public partial decimal Total { get; set; }
 
@@ -75,6 +81,8 @@ public partial class TransactionsViewModel : ViewModelBase
 
     [ObservableProperty]
     public partial decimal MultiSelectTotal { get; set; }
+
+    public bool CanAddTagToSelectedTransactions => EnableMultiSelect && SelectedTransactionGroups.Count > 0;
 
     [ObservableProperty]
     public partial BaseTransactionsGroupViewModel? SelectedTransactionGroup { get; set; }
@@ -109,6 +117,23 @@ public partial class TransactionsViewModel : ViewModelBase
         _stateManager = stateManager ?? throw new ArgumentNullException(nameof(stateManager));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
 
+        RecentAppliedTags.CollectionChanged += RecentAppliedTags_CollectionChanged;
+        foreach (var tag in _configuration.Get().RecentAppliedTransactionTags ?? [])
+        {
+            var normalizedTag = tag?.Trim();
+            if (string.IsNullOrEmpty(normalizedTag)
+                || RecentAppliedTags.Contains(normalizedTag, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            RecentAppliedTags.Add(normalizedTag);
+            if (RecentAppliedTags.Count == 3)
+            {
+                break;
+            }
+        }
+
         SubscribeMessages();
 
         var transactionsFilter = new Func<BaseTransactionsGroupViewModel, bool>((t) => 
@@ -127,9 +152,18 @@ public partial class TransactionsViewModel : ViewModelBase
 
             return true;
         });
-        SelectedTransactionGroups.CollectionChanged += (sender, e) => MultiSelectTotal = SelectedTransactionGroups
-                                                                                            .Where(transactionsFilter)
-                                                                                            .Sum(g => g.IsDebet ? g.Sum : -g.Sum);
+        SelectedTransactionGroups.CollectionChanged += (sender, e) =>
+        {
+            MultiSelectTotal = SelectedTransactionGroups
+                .Where(transactionsFilter)
+                .Sum(g => g.IsDebet ? g.Sum : -g.Sum);
+            OnPropertyChanged(nameof(CanAddTagToSelectedTransactions));
+        };
+    }
+
+    partial void OnEnableMultiSelectChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanAddTagToSelectedTransactions));
     }
 
     [RelayCommand]
@@ -318,6 +352,84 @@ public partial class TransactionsViewModel : ViewModelBase
     public async Task CopyAsync(TransactionRowViewModel child)
     {
         await CopyTransaction(child);
+    }
+
+    [RelayCommand]
+    public async Task AddTagToSelectedTransactionsAsync(string? tag)
+    {
+        var normalizedTag = tag?.Trim();
+        if (string.IsNullOrEmpty(normalizedTag) || !CanAddTagToSelectedTransactions)
+        {
+            return;
+        }
+
+        RememberAppliedTag(normalizedTag);
+
+        var rows = SelectedTransactionGroups
+            .SelectMany(group => group switch
+            {
+                TransactionRowViewModel row => Enumerable.Repeat(row, 1),
+                SubCategoryTransactionsGroupViewModel subCategory => subCategory.Transactions,
+                CategoryTransactionsGroupViewModel category => category.SubCategories.SelectMany(sub => sub.Transactions),
+                _ => Enumerable.Empty<TransactionRowViewModel>(),
+            })
+            .DistinctBy(row => row.Id)
+            .ToArray();
+
+        var changed = false;
+        foreach (var row in rows)
+        {
+            var transaction = _repository.GetTransaction(row.Id);
+            if (transaction == null)
+            {
+                continue;
+            }
+
+            var tags = transaction.Tags?.Where(existing => !string.IsNullOrWhiteSpace(existing)).ToList() ?? [];
+            if (tags.Any(existing => string.Equals(existing.Trim(), normalizedTag, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            tags.Add(normalizedTag);
+            transaction.Tags = tags.ToArray();
+            transaction.LastChange = DateTime.Now;
+            _repository.UpdateTransaction(transaction);
+            changed = true;
+        }
+
+        if (!changed)
+        {
+            return;
+        }
+
+        await SendTransactionChanged(null, null);
+        await RefreshTransactions(_stateManager.GetMainState());
+    }
+
+    private void RememberAppliedTag(string tag)
+    {
+        var existing = RecentAppliedTags.FirstOrDefault(
+            recentTag => string.Equals(recentTag, tag, StringComparison.OrdinalIgnoreCase));
+        if (existing != null)
+        {
+            RecentAppliedTags.Remove(existing);
+        }
+
+        RecentAppliedTags.Insert(0, tag);
+        while (RecentAppliedTags.Count > 3)
+        {
+            RecentAppliedTags.RemoveAt(RecentAppliedTags.Count - 1);
+        }
+
+        var root = _configuration.Get();
+        root.RecentAppliedTransactionTags = RecentAppliedTags.ToArray();
+        _configuration.Save(root);
+    }
+
+    private void RecentAppliedTags_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        OnPropertyChanged(nameof(HasRecentAppliedTags));
     }
 
     private void SubscribeMessages()
@@ -953,6 +1065,7 @@ public partial class TransactionsViewModel : ViewModelBase
             return;
         }
 
+        AddExistingTransactionTags(snapshot.AllTransactions);
         UpdateAvailableFilterTags(snapshot.AllTransactions);
 
         Total = snapshot.Debet.Sum - snapshot.Credit.Sum;
@@ -968,6 +1081,31 @@ public partial class TransactionsViewModel : ViewModelBase
             selectedGroup.IsSelected = true;
             SelectedTransactionGroup = selectedGroup;
             SelectedTransactionGroups.Add(selectedGroup);
+            _selectionAnchorTransactionId = (selectedGroup as TransactionRowViewModel)?.Id;
+        }
+    }
+
+    private void AddExistingTransactionTags(IEnumerable<Transaction> transactions)
+    {
+        if (RecentAppliedTags.Count >= 3)
+        {
+            return;
+        }
+
+        foreach (var tag in transactions
+                     .OrderByDescending(transaction => transaction.LastChange)
+                     .SelectMany(transaction => transaction.Tags ?? [])
+                     .Where(tag => !string.IsNullOrWhiteSpace(tag))
+                     .Select(tag => tag.Trim()))
+        {
+            if (!RecentAppliedTags.Contains(tag, StringComparer.OrdinalIgnoreCase))
+            {
+                RecentAppliedTags.Add(tag);
+                if (RecentAppliedTags.Count == 3)
+                {
+                    break;
+                }
+            }
         }
     }
 
