@@ -1,4 +1,7 @@
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.VisualTree;
+using FamilyMoney.ViewModels;
 
 namespace FamilyMoney.Views;
 public partial class TransactionsByDatesView : UserControl
@@ -6,5 +9,43 @@ public partial class TransactionsByDatesView : UserControl
     public TransactionsByDatesView()
     {
         InitializeComponent();
+    }
+
+    private async void OnTransactionPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Border border
+            || border.DataContext is not TransactionRowViewModel row
+            || row.Parent is not { } transactions
+            || !e.GetCurrentPoint(border).Properties.IsLeftButtonPressed
+            || IsInsideButton(e.Source as Control))
+        {
+            return;
+        }
+
+        var visibleRows = transactions.TransactionsDyDates
+            .Where(group => group.IsExpanded)
+            .SelectMany(group => group.Transactions)
+            .ToArray();
+
+        await transactions.SelectWithModifiersAsync(
+            row,
+            e.KeyModifiers.HasFlag(KeyModifiers.Control),
+            e.KeyModifiers.HasFlag(KeyModifiers.Shift),
+            visibleRows);
+    }
+
+    private static bool IsInsideButton(Control? control)
+    {
+        while (control != null)
+        {
+            if (control is Button)
+            {
+                return true;
+            }
+
+            control = control.Parent as Control;
+        }
+
+        return false;
     }
 }

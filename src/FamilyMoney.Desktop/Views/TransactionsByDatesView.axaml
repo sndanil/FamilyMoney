@@ -269,11 +269,10 @@
 
 							<ItemsControl.ItemTemplate>
 								<DataTemplate>
-									<Border Classes="DayTransaction TransactionRow" Classes.Selected="{Binding IsSelected}">
+									<Border Classes="DayTransaction TransactionRow"
+											Classes.Selected="{Binding IsSelected}"
+											PointerPressed="OnTransactionPointerPressed">
 										<Interaction.Behaviors>
-											<EventTriggerBehavior EventName="Tapped">
-												<InvokeCommandAction Command="{Binding Parent.SelectCommand}" CommandParameter="{Binding}" />
-											</EventTriggerBehavior>
 											<EventTriggerBehavior EventName="DoubleTapped">
 												<InvokeCommandAction Command="{Binding Parent.EditCommand}" CommandParameter="{Binding}" />
 											</EventTriggerBehavior>
@@ -306,8 +305,8 @@
 															Icon="{Binding Category.Icon}"
 															IconColor="{Binding Category.IconColor}"
 															EntityName="{Binding Category.Name}"
-										ShowBackground="False"
 															Fallback="{x:Static icons:MaterialIconKind.TagOutline}"
+															ShowBackground="False"
 															VerticalAlignment="Center" />
 											<TextBlock Grid.Column="3" Classes="Name" Text="{Binding Category.Name}" />
 											<TextBlock Grid.Column="4" Classes="Name" Text="{Binding SubCategory.Name}" />

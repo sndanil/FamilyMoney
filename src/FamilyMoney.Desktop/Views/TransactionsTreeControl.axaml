@@ -161,11 +161,10 @@
 							</mi:MaterialIcon>
 						</Button>
 
-						<Border Classes="Category" Classes.Selected="{Binding IsSelected}">
+						<Border Classes="Category"
+								Classes.Selected="{Binding IsSelected}"
+								PointerPressed="OnSelectionPointerPressed">
 							<Interaction.Behaviors>
-								<EventTriggerBehavior EventName="Tapped" >
-									<InvokeCommandAction Command="{Binding Parent.SelectCommand}" CommandParameter="{Binding}" />
-								</EventTriggerBehavior>
 								<EventTriggerBehavior EventName="DoubleTapped">
 									<InvokeCommandAction Command="{Binding Parent.ToggleExpandCommand}" CommandParameter="{Binding}" />
 								</EventTriggerBehavior>
@@ -178,8 +177,8 @@
 														Icon="{Binding Category.Icon}"
 														IconColor="{Binding Category.IconColor}"
 														EntityName="{Binding Category.Name}"
-									ShowBackground="False"
 														Fallback="{x:Static icons:MaterialIconKind.TagOutline}"
+														ShowBackground="False"
 														VerticalAlignment="Center" />
 									<TextBlock Classes="Name" Text="{Binding Category.Name}" />
 								</StackPanel>
@@ -222,11 +221,10 @@
 												</mi:MaterialIcon.RenderTransform>
 											</mi:MaterialIcon>
 										</Button>
-										<Border Classes="Category" Classes.Selected="{Binding IsSelected}">
+										<Border Classes="Category"
+												Classes.Selected="{Binding IsSelected}"
+												PointerPressed="OnSelectionPointerPressed">
 											<Interaction.Behaviors>
-												<EventTriggerBehavior EventName="Tapped" >
-													<InvokeCommandAction Command="{Binding Parent.SelectCommand}" CommandParameter="{Binding}" />
-												</EventTriggerBehavior>
 												<EventTriggerBehavior EventName="DoubleTapped">
 													<InvokeCommandAction Command="{Binding Parent.ToggleExpandCommand}" CommandParameter="{Binding}" />
 												</EventTriggerBehavior>
@@ -258,11 +256,10 @@
 
 										<ItemsControl.ItemTemplate>
 											<DataTemplate>
-												<Border Classes="Category TransactionRow" Classes.Selected="{Binding IsSelected}">
+												<Border Classes="Category TransactionRow"
+														Classes.Selected="{Binding IsSelected}"
+														PointerPressed="OnSelectionPointerPressed">
 													<Interaction.Behaviors>
-														<EventTriggerBehavior EventName="Tapped" >
-															<InvokeCommandAction Command="{Binding Parent.SelectCommand}" CommandParameter="{Binding}" />
-														</EventTriggerBehavior>
 														<EventTriggerBehavior EventName="DoubleTapped">
 															<InvokeCommandAction Command="{Binding Parent.EditCommand}" CommandParameter="{Binding}" />
 														</EventTriggerBehavior>

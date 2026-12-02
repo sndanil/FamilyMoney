@@ -33,6 +33,9 @@ public partial class TransactionsViewModel : ViewModelBase
     private readonly HashSet<Guid> _openedNodes = [];
 
     private int _refreshVersion;
+    private int _recentRefreshVersion;
+    private bool _isRecentActionsVisible;
+    private Guid? _selectionAnchorTransactionId;
 
     private readonly Dictionary<Guid, BaseCategoryViewModel> _categoriesCache = [];
     private readonly Dictionary<Guid, BaseSubCategoryViewModel> _subCategoriesCache = [];
@@ -175,6 +178,134 @@ public partial class TransactionsViewModel : ViewModelBase
         }
 
         SelectedTransactionGroup = SelectedTransactionGroups.LastOrDefault();
+        _selectionAnchorTransactionId = (child as TransactionRowViewModel)?.Id;
+    }
+
+    /// <summary>
+    /// Selects one item, toggles it with Ctrl, or selects a visible row range with Shift.
+    /// Ctrl+Shift extends the current selection with the range.
+    /// </summary>
+    public async Task SelectWithModifiersAsync(
+        BaseTransactionsGroupViewModel child,
+        bool controlPressed,
+        bool shiftPressed,
+        IReadOnlyList<TransactionRowViewModel>? visibleRows = null)
+    {
+        if (child is not TransactionRowViewModel row)
+        {
+            _selectionAnchorTransactionId = null;
+            if (controlPressed)
+            {
+                EnableMultiSelect = true;
+                ToggleSelection(child);
+            }
+            else
+            {
+                await ClearSelectionAsync();
+                AddSelection(child);
+            }
+
+            return;
+        }
+
+        if (controlPressed || shiftPressed)
+        {
+            EnableMultiSelect = true;
+        }
+
+        if (shiftPressed)
+        {
+            SelectTransactionRange(row, visibleRows ?? [], controlPressed);
+            return;
+        }
+
+        if (controlPressed)
+        {
+            ToggleSelection(row);
+            _selectionAnchorTransactionId = row.Id;
+            return;
+        }
+
+        await ClearSelectionAsync();
+        AddSelection(row);
+        _selectionAnchorTransactionId = row.Id;
+    }
+
+    private void SelectTransactionRange(
+        TransactionRowViewModel target,
+        IReadOnlyList<TransactionRowViewModel> visibleRows,
+        bool extendSelection)
+    {
+        var anchorId = _selectionAnchorTransactionId ?? target.Id;
+        var anchorIndex = IndexOfTransaction(visibleRows, anchorId);
+        var targetIndex = IndexOfTransaction(visibleRows, target.Id);
+
+        if (anchorIndex < 0 || targetIndex < 0)
+        {
+            if (!extendSelection)
+            {
+                ClearSelectionCore();
+            }
+
+            AddSelection(target);
+            _selectionAnchorTransactionId = target.Id;
+            return;
+        }
+
+        if (!extendSelection)
+        {
+            ClearSelectionCore();
+        }
+
+        var firstIndex = Math.Min(anchorIndex, targetIndex);
+        var lastIndex = Math.Max(anchorIndex, targetIndex);
+        for (var index = firstIndex; index <= lastIndex; index++)
+        {
+            AddSelection(visibleRows[index]);
+        }
+
+        SelectedTransactionGroup = target;
+        _selectionAnchorTransactionId = anchorId;
+    }
+
+    private static int IndexOfTransaction(IReadOnlyList<TransactionRowViewModel> rows, Guid id)
+    {
+        for (var index = 0; index < rows.Count; index++)
+        {
+            if (rows[index].Id == id)
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    private void ToggleSelection(BaseTransactionsGroupViewModel child)
+    {
+        if (SelectedTransactionGroups.Contains(child))
+        {
+            child.IsSelected = false;
+            SelectedTransactionGroups.Remove(child);
+        }
+        else
+        {
+            AddSelection(child);
+        }
+
+        SelectedTransactionGroup = SelectedTransactionGroups.LastOrDefault();
+    }
+
+    private void AddSelection(BaseTransactionsGroupViewModel child)
+    {
+        if (SelectedTransactionGroups.Contains(child))
+        {
+            return;
+        }
+
+        child.IsSelected = true;
+        SelectedTransactionGroups.Add(child);
+        SelectedTransactionGroup = child;
     }
 
     [RelayCommand]
@@ -692,6 +823,7 @@ public partial class TransactionsViewModel : ViewModelBase
         row.IsSelected = true;
         SelectedTransactionGroup = row;
         SelectedTransactionGroups.Add(row);
+        _selectionAnchorTransactionId = row.Id;
     }
 
     [RelayCommand]
@@ -776,6 +908,13 @@ public partial class TransactionsViewModel : ViewModelBase
 
     [RelayCommand]
     public async Task ClearSelectionAsync()
+    {
+        ClearSelectionCore();
+        _selectionAnchorTransactionId = null;
+        await Task.CompletedTask;
+    }
+
+    private void ClearSelectionCore()
     {
         if (SelectedTransactionGroup != null)
         {
