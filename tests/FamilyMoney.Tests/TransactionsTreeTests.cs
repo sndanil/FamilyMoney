@@ -342,6 +342,104 @@ public sealed class TransactionsTreeTests : IDisposable
         WeakReferenceMessenger.Default.UnregisterAll(viewModel);
     }
 
+    [Fact]
+    public async Task SelectingCategory_HighlightsItsDescendantsWithoutSelectingThemIndividually()
+    {
+        var (repository, configuration) = CreateRepository();
+        var category = new CreditCategory { Id = Guid.NewGuid(), Name = "Дом" };
+        var food = new CreditSubCategory { Id = Guid.NewGuid(), CategoryId = category.Id, Name = "Еда" };
+        var bills = new CreditSubCategory { Id = Guid.NewGuid(), CategoryId = category.Id, Name = "Счета" };
+        repository.UpdateCategroty(category);
+        repository.UpdateSubCategory(food);
+        repository.UpdateSubCategory(bills);
+        repository.UpdateTransaction(CreateCreditTransaction(category.Id, food.Id));
+        repository.UpdateTransaction(CreateCreditTransaction(category.Id, bills.Id));
+
+        var viewModel = await BuildAsync(repository, configuration);
+        viewModel.EnableMultiSelect = true;
+
+        var categoryGroup = Assert.Single(
+            viewModel.CreditTransactions.Categories,
+            group => group.Category?.Id == category.Id);
+        await viewModel.SelectAsync(categoryGroup);
+
+        Assert.True(categoryGroup.IsSelectionHighlighted);
+        Assert.All(categoryGroup.SubCategories, subCategory =>
+        {
+            Assert.True(subCategory.IsSelectionHighlighted);
+            Assert.All(subCategory.Transactions, transaction => Assert.True(transaction.IsSelectionHighlighted));
+            Assert.False(subCategory.IsSelected);
+            Assert.All(subCategory.Transactions, transaction => Assert.False(transaction.IsSelected));
+        });
+        Assert.Equal([categoryGroup], viewModel.SelectedTransactionGroups);
+
+        WeakReferenceMessenger.Default.UnregisterAll(viewModel);
+    }
+
+    [Fact]
+    public async Task SelectingAllTransactions_HighlightsTheirSubCategoryAndThenCategory()
+    {
+        var (repository, configuration) = CreateRepository();
+        var category = new CreditCategory { Id = Guid.NewGuid(), Name = "Дом" };
+        var food = new CreditSubCategory { Id = Guid.NewGuid(), CategoryId = category.Id, Name = "Еда" };
+        var bills = new CreditSubCategory { Id = Guid.NewGuid(), CategoryId = category.Id, Name = "Счета" };
+        repository.UpdateCategroty(category);
+        repository.UpdateSubCategory(food);
+        repository.UpdateSubCategory(bills);
+        repository.UpdateTransaction(CreateCreditTransaction(category.Id, food.Id));
+        repository.UpdateTransaction(CreateCreditTransaction(category.Id, food.Id));
+        repository.UpdateTransaction(CreateCreditTransaction(category.Id, bills.Id));
+
+        var viewModel = await BuildAsync(repository, configuration);
+        var categoryGroup = Assert.Single(
+            viewModel.CreditTransactions.Categories,
+            group => group.Category?.Id == category.Id);
+        var foodGroup = Assert.Single(categoryGroup.SubCategories, group => group.SubCategory?.Id == food.Id);
+        var billsGroup = Assert.Single(categoryGroup.SubCategories, group => group.SubCategory?.Id == bills.Id);
+        var visibleRows = viewModel.TransactionsDyDates
+            .Where(group => group.IsExpanded)
+            .SelectMany(group => group.Transactions)
+            .ToArray();
+        var foodRows = visibleRows
+            .Where(row => row.SubCategory?.Id == food.Id)
+            .ToArray();
+        var billsRow = Assert.Single(visibleRows, row => row.SubCategory?.Id == bills.Id);
+
+        await viewModel.SelectWithModifiersAsync(foodRows[0], false, false, visibleRows);
+        Assert.False(foodGroup.IsSelectionHighlighted);
+        Assert.False(categoryGroup.IsSelectionHighlighted);
+
+        await viewModel.SelectWithModifiersAsync(foodRows[1], true, false, visibleRows);
+
+        Assert.True(foodGroup.IsSelectionHighlighted);
+        Assert.False(billsGroup.IsSelectionHighlighted);
+        Assert.False(categoryGroup.IsSelectionHighlighted);
+
+        await viewModel.SelectWithModifiersAsync(billsRow, true, false, visibleRows);
+
+        Assert.True(foodGroup.IsSelectionHighlighted);
+        Assert.True(billsGroup.IsSelectionHighlighted);
+        Assert.True(categoryGroup.IsSelectionHighlighted);
+        Assert.False(foodGroup.IsSelected);
+        Assert.False(billsGroup.IsSelected);
+        Assert.False(categoryGroup.IsSelected);
+
+        WeakReferenceMessenger.Default.UnregisterAll(viewModel);
+    }
+
+    private static CreditTransaction CreateCreditTransaction(Guid categoryId, Guid subCategoryId)
+    {
+        return new CreditTransaction
+        {
+            Id = Guid.NewGuid(),
+            CategoryId = categoryId,
+            SubCategoryId = subCategoryId,
+            Sum = 100m,
+            Date = DateTime.Today,
+            LastChange = DateTime.Now,
+        };
+    }
+
     private async Task<TransactionsViewModel> BuildAsync(IRepository repository, IGlobalConfiguration configuration)
     {
         var state = new MainState([], null, DateTime.Today, DateTime.Today);

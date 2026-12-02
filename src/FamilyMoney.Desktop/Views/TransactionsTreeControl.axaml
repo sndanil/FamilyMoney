@@ -162,7 +162,7 @@
 						</Button>
 
 						<Border Classes="Category"
-								Classes.Selected="{Binding IsSelected}"
+								Classes.Selected="{Binding IsSelectionHighlighted}"
 								PointerPressed="OnSelectionPointerPressed">
 							<Interaction.Behaviors>
 								<EventTriggerBehavior EventName="DoubleTapped">
@@ -222,7 +222,7 @@
 											</mi:MaterialIcon>
 										</Button>
 										<Border Classes="Category"
-												Classes.Selected="{Binding IsSelected}"
+												Classes.Selected="{Binding IsSelectionHighlighted}"
 												PointerPressed="OnSelectionPointerPressed">
 											<Interaction.Behaviors>
 												<EventTriggerBehavior EventName="DoubleTapped">
@@ -257,7 +257,7 @@
 										<ItemsControl.ItemTemplate>
 											<DataTemplate>
 												<Border Classes="Category TransactionRow"
-														Classes.Selected="{Binding IsSelected}"
+														Classes.Selected="{Binding IsSelectionHighlighted}"
 														PointerPressed="OnSelectionPointerPressed">
 													<Border.ContextMenu>
 														<ContextMenu DataContext="{Binding}" MinWidth="170">

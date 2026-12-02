@@ -230,6 +230,7 @@ public partial class TransactionsViewModel : ViewModelBase
 
         SelectedTransactionGroup = SelectedTransactionGroups.LastOrDefault();
         _selectionAnchorTransactionId = (child as TransactionRowViewModel)?.Id;
+        UpdateSelectionHighlights();
     }
 
     /// <summary>
@@ -254,6 +255,7 @@ public partial class TransactionsViewModel : ViewModelBase
             {
                 await ClearSelectionAsync();
                 AddSelection(child);
+                UpdateSelectionHighlights();
             }
 
             return;
@@ -280,6 +282,7 @@ public partial class TransactionsViewModel : ViewModelBase
         await ClearSelectionAsync();
         AddSelection(row);
         _selectionAnchorTransactionId = row.Id;
+        UpdateSelectionHighlights();
     }
 
     private void SelectTransactionRange(
@@ -300,6 +303,7 @@ public partial class TransactionsViewModel : ViewModelBase
 
             AddSelection(target);
             _selectionAnchorTransactionId = target.Id;
+            UpdateSelectionHighlights();
             return;
         }
 
@@ -317,6 +321,7 @@ public partial class TransactionsViewModel : ViewModelBase
 
         SelectedTransactionGroup = target;
         _selectionAnchorTransactionId = anchorId;
+        UpdateSelectionHighlights();
     }
 
     private static int IndexOfTransaction(IReadOnlyList<TransactionRowViewModel> rows, Guid id)
@@ -345,6 +350,7 @@ public partial class TransactionsViewModel : ViewModelBase
         }
 
         SelectedTransactionGroup = SelectedTransactionGroups.LastOrDefault();
+        UpdateSelectionHighlights();
     }
 
     private void AddSelection(BaseTransactionsGroupViewModel child)
@@ -1146,6 +1152,42 @@ public partial class TransactionsViewModel : ViewModelBase
             item.IsSelected = false;
         }
         SelectedTransactionGroups.Clear();
+        UpdateSelectionHighlights();
+    }
+
+    private void UpdateSelectionHighlights()
+    {
+        UpdateSelectionHighlights(DebetTransactions);
+        UpdateSelectionHighlights(CreditTransactions);
+        UpdateSelectionHighlights(TransferTransactions);
+    }
+
+    private static void UpdateSelectionHighlights(SummaryTransactionsGroup summary)
+    {
+        foreach (var category in summary.Categories)
+        {
+            var allSubCategoriesSelected = category.SubCategories.Count > 0
+                && category.SubCategories.All(IsSubCategoryFullySelected);
+            category.IsSelectionHighlighted = category.IsSelected || allSubCategoriesSelected;
+
+            foreach (var subCategory in category.SubCategories)
+            {
+                subCategory.IsSelectionHighlighted = category.IsSelected || IsSubCategoryFullySelected(subCategory);
+
+                foreach (var transaction in subCategory.Transactions)
+                {
+                    transaction.IsSelectionHighlighted = category.IsSelected
+                        || subCategory.IsSelected
+                        || transaction.IsSelected;
+                }
+            }
+        }
+    }
+
+    private static bool IsSubCategoryFullySelected(SubCategoryTransactionsGroupViewModel subCategory)
+    {
+        return subCategory.IsSelected
+            || (subCategory.Transactions.Count > 0 && subCategory.Transactions.All(transaction => transaction.IsSelected));
     }
 
     /// <summary>Перестраивает список транзакций; полезно тестам и внешним сценариям.</summary>
@@ -1190,6 +1232,8 @@ public partial class TransactionsViewModel : ViewModelBase
             SelectedTransactionGroups.Add(selectedGroup);
             _selectionAnchorTransactionId = (selectedGroup as TransactionRowViewModel)?.Id;
         }
+
+        UpdateSelectionHighlights();
     }
 
     private void AddExistingTransactionTags(IEnumerable<Transaction> transactions)
