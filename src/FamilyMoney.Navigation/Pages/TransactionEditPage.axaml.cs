@@ -43,6 +43,29 @@ public partial class TransactionEditPage : ContentPage
 
         _speechToText = AppInit.GlobalHost?.Services.GetService<ISpeechToTextService>();
         TextInputOptions.SetReturnKeyType(TagInputTextBox, TextInputReturnKeyType.Done);
+        TransactionDatePicker.AddHandler(
+            InputElement.KeyDownEvent,
+            DatePickerKeyDown,
+            RoutingStrategies.Tunnel);
+    }
+
+    private void DatePickerKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || DataContext is not BaseTransactionViewModel viewModel)
+        {
+            return;
+        }
+
+        if (e.Key == Key.Up)
+        {
+            viewModel.PrevDayCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Down)
+        {
+            viewModel.NextDayCommand.Execute(null);
+            e.Handled = true;
+        }
     }
 
     public TransactionEditPage(BaseTransactionViewModel viewModel, TransactionRowViewModel? row)

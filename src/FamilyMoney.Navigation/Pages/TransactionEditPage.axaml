@@ -210,7 +210,9 @@
               </Button>
 
               <TextBlock Classes="Label" Text="Дата" />
-              <DatePicker SelectedDate="{Binding Date, Converter={StaticResource dateTimeToDateTimeOffsetConverter}}"
+              <DatePicker x:Name="TransactionDatePicker"
+                          SelectedDate="{Binding Date, Converter={StaticResource dateTimeToDateTimeOffsetConverter}}"
+                          ToolTip.Tip="Стрелка вверх — предыдущий день, вниз — следующий"
                           Height="48"
                           HorizontalAlignment="Stretch" />
 

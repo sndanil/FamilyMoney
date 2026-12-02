@@ -33,7 +33,7 @@
 			<Setter Property="VerticalAlignment" Value="Center" />
 		</Style>
 		<Style Selector="Border.Account">
-			<Setter Property="Height" Value="35" />
+			<Setter Property="Height" Value="45" />
 		</Style>
 		<Style Selector="Border.Account TextBlock#AccountName">
 			<Setter Property="Margin" Value="20 5 0 5" />
@@ -104,7 +104,7 @@
 					Text="{Binding ., Converter={StaticResource transactionTypeConverter}}"
 					/>
 		<Grid Grid.Row="1" ColumnDefinitions="150 *"
-			  RowDefinitions="35 55 35 auto auto"
+			  RowDefinitions="45 55 35 auto auto"
 			  Margin="15 0 15 10"
 			  >
 
@@ -124,6 +124,7 @@
 					  SelectedItem="{Binding Account}"
 					  ItemsSource="{Binding FlatAccounts}"
 					  HorizontalAlignment="Stretch"
+					  Height="45"
 					  >
 				<ComboBox.IsVisible>
 					<MultiBinding Converter="{x:Static BoolConverters.And}">
@@ -147,7 +148,9 @@
 						HotKey="Ctrl+Alt+Left">
 					<mi:MaterialIcon Kind="ChevronLeft" />
 				</Button>
-				<CalendarDatePicker Grid.Column="1" SelectedDate="{Binding Date}"
+				<CalendarDatePicker Grid.Column="1"
+						Name="TransactionDatePicker"
+						SelectedDate="{Binding Date}"
 						CustomDateFormatString="dd.MM.YYYY"
 						HorizontalAlignment="Stretch"
 						VerticalAlignment="Center"
@@ -235,7 +238,7 @@
 					  SelectedItem="{Binding ToAccount}"
 					  ItemsSource="{Binding FlatAccounts}"
 					  HorizontalAlignment="Stretch"
-					  Height="35"
+					  Height="45"
 					  >
 				<ComboBox.Styles>
 					<Style Selector="ComboBoxItem">
