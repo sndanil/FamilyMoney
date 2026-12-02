@@ -69,9 +69,26 @@ public partial class TransactionsViewModel : ViewModelBase
     [ObservableProperty]
     public partial ObservableCollection<TransactionsByDatesGroup> TransactionsDyDates { get; set; } = [];
 
+    public ObservableCollection<TransactionRowViewModel> RecentTransactions { get; } = [];
+
+    public bool HasRecentTransactions => RecentTransactions.Count > 0;
+
     public ObservableCollection<string> RecentAppliedTags { get; } = [];
 
     public bool HasRecentAppliedTags => RecentAppliedTags.Count > 0;
+
+    public void SetRecentActionsVisible(bool visible)
+    {
+        _isRecentActionsVisible = visible;
+        if (visible)
+        {
+            _ = RefreshRecentTransactionsAsync();
+        }
+        else
+        {
+            Interlocked.Increment(ref _recentRefreshVersion);
+        }
+    }
 
     [ObservableProperty]
     public partial decimal Total { get; set; }
@@ -494,9 +511,12 @@ public partial class TransactionsViewModel : ViewModelBase
 
         WeakReferenceMessenger.Default.Register<TransactionsViewModel, TransactionChangedMessage>(this, async (t, _) =>
         {
-            // Суммы, комментарии и теги подкатегорий выводятся из транзакций.
+            // Теги подкатегорий и список недавних действий выводятся из транзакций.
             t.InvalidateListsCache(categories: false, subCategories: true);
-            await Task.CompletedTask;
+            if (t._isRecentActionsVisible)
+            {
+                await t.RefreshRecentTransactionsAsync();
+            }
         });
 
         WeakReferenceMessenger.Default.Register<TransactionsViewModel, DatabaseChangedMessage>(this, async (t, _) =>
@@ -511,8 +531,95 @@ public partial class TransactionsViewModel : ViewModelBase
 
             t.InvalidateListsCache(categories: true, subCategories: true);
             t._openedNodes.Clear();
-            await Task.CompletedTask;
+            Interlocked.Increment(ref t._recentRefreshVersion);
+            t.RecentTransactions.Clear();
+            t.OnPropertyChanged(nameof(t.HasRecentTransactions));
+            if (t._isRecentActionsVisible)
+            {
+                await t.RefreshRecentTransactionsAsync();
+            }
         });
+    }
+
+    /// <summary>Обновляет список недавно изменённых транзакций для вкладки действий.</summary>
+    public async Task RefreshRecentTransactionsAsync()
+    {
+        var version = Interlocked.Increment(ref _recentRefreshVersion);
+        var rows = await Task.Run(BuildRecentTransactions);
+        if (version != Volatile.Read(ref _recentRefreshVersion))
+        {
+            return;
+        }
+
+        RecentTransactions.Clear();
+        RecentTransactions.AddRange(rows);
+        OnPropertyChanged(nameof(HasRecentTransactions));
+    }
+
+    private List<TransactionRowViewModel> BuildRecentTransactions()
+    {
+        const int limit = 50;
+        var transactions = _repository.GetTransactions(new TransactionsFilter
+            {
+                PeriodFrom = DateTime.MinValue,
+                PeriodTo = DateTime.MaxValue,
+            })
+            .OrderByDescending(transaction => transaction.LastChange)
+            .ThenByDescending(transaction => transaction.Date)
+            .Take(limit);
+
+        return transactions.Select(CreateRecentTransactionRow).ToList();
+    }
+
+    private TransactionRowViewModel CreateRecentTransactionRow(Transaction transaction)
+    {
+        BaseCategoryViewModel? category = null;
+        BaseSubCategoryViewModel? subCategory = null;
+
+        switch (transaction)
+        {
+            case DebetTransaction:
+                category = transaction.CategoryId is Guid debetCategoryId
+                    ? GetCategory<DebetCategoryViewModel>(debetCategoryId)
+                    : null;
+                subCategory = transaction.SubCategoryId is Guid debetSubCategoryId
+                    ? GetSubCategory<DebetSubCategoryViewModel>(debetSubCategoryId)
+                    : null;
+                break;
+            case CreditTransaction:
+                category = transaction.CategoryId is Guid creditCategoryId
+                    ? GetCategory<CreditCategoryViewModel>(creditCategoryId)
+                    : null;
+                subCategory = transaction.SubCategoryId is Guid creditSubCategoryId
+                    ? GetSubCategory<CreditSubCategoryViewModel>(creditSubCategoryId)
+                    : null;
+                break;
+            case TransferTransaction:
+                category = transaction.CategoryId is Guid transferCategoryId
+                    ? GetCategory<TransferCategoryViewModel>(transferCategoryId)
+                    : null;
+                subCategory = transaction.SubCategoryId is Guid transferSubCategoryId
+                    ? GetSubCategory<TransferSubCategoryViewModel>(transferSubCategoryId)
+                    : null;
+                break;
+        }
+
+        return new TransactionRowViewModel
+        {
+            Id = transaction.Id,
+            Date = transaction.Date,
+            LastChange = transaction.LastChange,
+            Comment = transaction.Comment,
+            Tags = transaction.Tags?
+                .Where(tag => !string.IsNullOrWhiteSpace(tag))
+                .Select(tag => tag.Trim())
+                .ToArray() ?? [],
+            Sum = transaction.Sum,
+            Category = category,
+            SubCategory = subCategory,
+            Parent = this,
+            IsDebet = transaction is DebetTransaction,
+        };
     }
 
     [RelayCommand]

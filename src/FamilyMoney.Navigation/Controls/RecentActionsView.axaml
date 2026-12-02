@@ -1,0 +1,189 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:icons="using:Material.Icons"
+             xmlns:controls="using:FamilyMoney.Navigation.Controls"
+             xmlns:cv="using:FamilyMoney.Navigation.Converters"
+             xmlns:vm="using:FamilyMoney.ViewModels"
+             x:Class="FamilyMoney.Navigation.Controls.RecentActionsView"
+             x:DataType="vm:MainViewModel">
+  <UserControl.Resources>
+    <cv:NoNewLinesConverter x:Key="noNewLinesConverter" />
+  </UserControl.Resources>
+
+  <UserControl.Styles>
+    <Style Selector="Button.RecentAction">
+      <Setter Property="Height" Value="104" />
+      <Setter Property="Margin" Value="8 4" />
+      <Setter Property="Padding" Value="12 8" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Background" Value="{DynamicResource CardBackBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LikeGridLinesBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  ClipToBounds="True">
+            <Panel>
+              <Border Padding="{TemplateBinding Padding}">
+                <ContentPresenter Content="{TemplateBinding Content}"
+                                  HorizontalContentAlignment="Stretch"
+                                  VerticalContentAlignment="Center" />
+              </Border>
+              <controls:RippleLayer RippleBrush="{DynamicResource TextPrimaryBrush}" />
+            </Panel>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.RecentAction:pointerover">
+      <Setter Property="Background" Value="{DynamicResource HoverBackBrush}" />
+    </Style>
+    <Style Selector="Button.RecentAction:pressed">
+      <Setter Property="RenderTransform" Value="none" />
+    </Style>
+    <Style Selector="TextBlock.RecentActionTitle">
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="TextWrapping" Value="NoWrap" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.RecentActionSubCategory">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+      <Setter Property="TextWrapping" Value="NoWrap" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="TextBlock.RecentActionMeta">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    </Style>
+    <Style Selector="TextBlock.RecentActionAmount">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+    </Style>
+    <Style Selector="TextBlock.RecentActionAmount.Debet">
+      <Setter Property="Foreground" Value="{DynamicResource PositiveBrush}" />
+    </Style>
+    <Style Selector="TextBlock.RecentActionAmount.Negative">
+      <Setter Property="Foreground" Value="{DynamicResource NegativeBrush}" />
+    </Style>
+    <Style Selector="Border.RecentActionTag">
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="7 3" />
+      <Setter Property="Margin" Value="0 0 5 0" />
+      <Setter Property="Background" Value="{DynamicResource SelectedBackBrush}" />
+    </Style>
+    <Style Selector="Border.RecentActionTag TextBlock">
+      <Setter Property="FontSize" Value="9" />
+      <Setter Property="Opacity" Value="0.85" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,*" Background="{DynamicResource SidebarBackBrush}">
+    <StackPanel Margin="16 16 12 12" Spacing="4">
+        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Последние действия" />
+        <TextBlock Classes="Secondary"
+                   FontSize="12"
+                   Text="Нажмите, чтобы открыть транзакцию." />
+      </StackPanel>
+
+    <Grid Grid.Row="1">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl ItemsSource="{Binding Transactions.RecentTransactions}"
+                      HorizontalAlignment="Stretch"
+                      Margin="0 2 0 8">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Vertical" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:TransactionRowViewModel">
+              <Button Classes="RecentAction"
+                      Command="{Binding Parent.EditCommand}"
+                      CommandParameter="{Binding}">
+                <Grid ColumnDefinitions="Auto,*,Auto"
+                      RowDefinitions="Auto,Auto,Auto,Auto"
+                      ColumnSpacing="12"
+                      RowSpacing="3">
+                  <controls:IconBadge Grid.RowSpan="4"
+                                      BadgeSize="32"
+                                      ImageData="{Binding Category.ImageData}"
+                                      Icon="{Binding Category.Icon}"
+                                      IconColor="{Binding Category.IconColor}"
+                                      EntityName="{Binding Category.Name}"
+                                      Fallback="{x:Static icons:MaterialIconKind.TagOutline}"
+                                      ShowBackground="False"
+                                      VerticalAlignment="Top" />
+                  <StackPanel Grid.Column="1" Spacing="2">
+                    <TextBlock Classes="RecentActionTitle" Text="{Binding CategoryName}" />
+                    <TextBlock Classes="RecentActionSubCategory"
+                               Text="{Binding SubCategory.Name}"
+                               IsVisible="{Binding SubCategory, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="2"
+                             Classes="RecentActionAmount"
+                             Classes.Debet="{Binding IsDebet}"
+                             Classes.Negative="{Binding !IsDebet}"
+                             Text="{Binding Sum, StringFormat='#,##0.00'}" />
+                  <TextBlock Grid.Row="1"
+                             Grid.Column="1"
+                             Grid.ColumnSpan="2"
+                             Text="{Binding Comment, Converter={StaticResource noNewLinesConverter}}"
+                             TextWrapping="NoWrap"
+                             TextTrimming="CharacterEllipsis"
+                             IsVisible="{Binding Comment, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="6">
+                    <TextBlock Classes="RecentActionMeta"
+                               ToolTip.Tip="Дата транзакции"
+                               Text="{Binding Date, StringFormat=dd.MM.yyyy}" />
+                    <TextBlock Classes="RecentActionMeta" Text="·" />
+                    <TextBlock Classes="RecentActionMeta"
+                               ToolTip.Tip="Последнее изменение"
+                               Text="{Binding LastChange, StringFormat=dd.MM HH:mm}" />
+                  </StackPanel>
+                  <ItemsControl Grid.Row="3"
+                                Grid.Column="1"
+                                Grid.ColumnSpan="2"
+                                ItemsSource="{Binding Tags}"
+                                Height="20"
+                                ClipToBounds="True"
+                                IsVisible="{Binding HasTags}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Classes="RecentActionTag">
+                          <TextBlock Text="{Binding}" />
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Grid>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+
+      <TextBlock HorizontalAlignment="Center"
+                 VerticalAlignment="Center"
+                 Classes="Secondary"
+                 Text="Пока нет изменённых транзакций."
+                 IsVisible="{Binding !Transactions.HasRecentTransactions}" />
+    </Grid>
+  </Grid>
+</UserControl>

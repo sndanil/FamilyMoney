@@ -130,6 +130,36 @@
         <Style Selector="ToggleButton.HeaderIcon:checked">
             <Setter Property="Background" Value="{DynamicResource SelectedBackBrush}" />
         </Style>
+        <Style Selector="Button.RecentActionsIcon">
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="40" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="4 0 0 0" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="{TemplateBinding Background}"
+                            CornerRadius="{TemplateBinding CornerRadius}">
+                        <Panel>
+                            <ContentPresenter Content="{TemplateBinding Content}"
+                                              HorizontalContentAlignment="Center"
+                                              VerticalContentAlignment="Center" />
+                            <controls:RippleLayer RippleBrush="{DynamicResource TextPrimaryBrush}" />
+                        </Panel>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="Button.RecentActionsIcon:pointerover">
+            <Setter Property="Background" Value="{DynamicResource HoverBackBrush}" />
+        </Style>
+        <Style Selector="Button.RecentActionsIcon:pressed">
+            <Setter Property="RenderTransform" Value="none" />
+        </Style>
         <Style Selector="mi|MaterialIcon">
             <Setter Property="Height" Value="14" />
             <Setter Property="Width" Value="14" />
@@ -139,7 +169,7 @@
     </ContentPage.Styles>
 
     <Grid RowDefinitions="Auto *" Background="{DynamicResource SidebarBackBrush}">
-        <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="4" Margin="8 6 8 0">
+        <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="4" Margin="8 6 8 0">
             <Button Classes="PeriodNav"
                     Command="{Binding Period.PrevCommand}">
                 <mi:MaterialIcon Kind="ChevronLeft" />
@@ -172,7 +202,13 @@
                     </mi:MaterialIcon.RenderTransform>
                 </mi:MaterialIcon>
             </Button>
-            <ToggleButton Grid.Column="5"
+            <Button Grid.Column="5"
+                    Classes="RecentActionsIcon"
+                    Click="OnRecentActionsClick"
+                    ToolTip.Tip="Последние действия">
+                <mi:MaterialIcon Kind="History" Width="18" Height="18" />
+            </Button>
+            <ToggleButton Grid.Column="6"
                           Classes="HeaderIcon"
                           IsChecked="{Binding IsSummaryMode, Mode=TwoWay}"
                           IsVisible="{Binding !IsWideLayout}"
