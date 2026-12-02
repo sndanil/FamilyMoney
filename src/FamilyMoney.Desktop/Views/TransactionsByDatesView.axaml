@@ -272,6 +272,37 @@
 									<Border Classes="DayTransaction TransactionRow"
 											Classes.Selected="{Binding IsSelected}"
 											PointerPressed="OnTransactionPointerPressed">
+										<Border.ContextMenu>
+											<ContextMenu DataContext="{Binding}" MinWidth="170">
+												<MenuItem Header="Копировать"
+														  MinHeight="34"
+														  Padding="10 0"
+														  FontSize="13"
+														  IsVisible="{Binding !IsSelected}"
+														  Command="{Binding Parent.CopyCommand}"
+														  CommandParameter="{Binding}" />
+												<MenuItem Header="Изменить"
+														  MinHeight="34"
+														  Padding="10 0"
+														  FontSize="13"
+														  IsVisible="{Binding !IsSelected}"
+														  Command="{Binding Parent.EditCommand}"
+														  CommandParameter="{Binding}" />
+												<Separator IsVisible="{Binding !IsSelected}" />
+												<MenuItem Header="Добавить тег…"
+														  MinHeight="34"
+														  Padding="10 0"
+														  FontSize="13"
+														  Click="OnAddTagFromContextMenuClick" />
+												<MenuItem Header="Удалить"
+														  MinHeight="34"
+														  Padding="10 0"
+														  FontSize="13"
+														  Foreground="{DynamicResource NegativeBrush}"
+														  Command="{Binding Parent.DeleteCommand}"
+														  CommandParameter="{Binding}" />
+											</ContextMenu>
+										</Border.ContextMenu>
 										<Interaction.Behaviors>
 											<EventTriggerBehavior EventName="DoubleTapped">
 												<InvokeCommandAction Command="{Binding Parent.EditCommand}" CommandParameter="{Binding}" />

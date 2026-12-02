@@ -80,14 +80,16 @@
 			<Setter Property="Background" Value="{DynamicResource ButtonBackgroundPointerOver}" />
 		</Style>
 		<Style Selector="Button.MultiSelectTag">
-			<Setter Property="Height" Value="30" />
-			<Setter Property="Padding" Value="8 0" />
+			<Setter Property="Height" Value="32" />
+			<Setter Property="Padding" Value="14 0" />
 			<Setter Property="Margin" Value="4 0" />
-			<Setter Property="CornerRadius" Value="8" />
+			<Setter Property="CornerRadius" Value="10" />
 			<Setter Property="Background" Value="{DynamicResource CardBackBrush}" />
 			<Setter Property="BorderBrush" Value="{DynamicResource LikeGridLinesBrush}" />
 			<Setter Property="BorderThickness" Value="1" />
 			<Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+			<Setter Property="VerticalAlignment" Value="Center" />
+			<Setter Property="HorizontalContentAlignment" Value="Center" />
 			<Setter Property="Template">
 				<ControlTemplate>
 					<Border Background="{TemplateBinding Background}"
@@ -96,10 +98,12 @@
 							CornerRadius="{TemplateBinding CornerRadius}"
 							ClipToBounds="True">
 						<Panel>
-							<ContentPresenter Content="{TemplateBinding Content}"
-											  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-											  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
-											  Foreground="{TemplateBinding Foreground}" />
+							<Border Padding="{TemplateBinding Padding}">
+								<ContentPresenter Content="{TemplateBinding Content}"
+												  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+												  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+												  Foreground="{TemplateBinding Foreground}" />
+							</Border>
 							<controls:RippleLayer RippleBrush="{DynamicResource TextPrimaryBrush}" />
 						</Panel>
 					</Border>
@@ -162,13 +166,6 @@
 			<Setter Property="RenderTransform" Value="none" />
 		</Style>
 		<Style Selector="Button.MultiSelectTagAction">
-			<Setter Property="Padding" Value="10 0" />
-			<Setter Property="CornerRadius" Value="8" />
-			<Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-			<Setter Property="Foreground" Value="White" />
-			<Setter Property="BorderThickness" Value="0" />
-			<Setter Property="HorizontalContentAlignment" Value="Center" />
-			<Setter Property="VerticalContentAlignment" Value="Center" />
 			<Setter Property="Template">
 				<ControlTemplate>
 					<Border Background="{TemplateBinding Background}"
@@ -188,12 +185,6 @@
 					</Border>
 				</ControlTemplate>
 			</Setter>
-		</Style>
-		<Style Selector="Button.MultiSelectTagAction.Cancel">
-			<Setter Property="Background" Value="{DynamicResource CardBackBrush}" />
-			<Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-			<Setter Property="BorderBrush" Value="{DynamicResource LikeGridLinesBrush}" />
-			<Setter Property="BorderThickness" Value="1" />
 		</Style>
 		<Style Selector="Button.MultiSelectTagAction:pointerover">
 			<Setter Property="Background" Value="{DynamicResource HoverBackBrush}" />
@@ -411,7 +402,8 @@
 							<ColumnDefinition Width="*" />
 						</Grid.ColumnDefinitions>
 
-						<StackPanel Orientation="Horizontal" Grid.Column="3" ZIndex="10">
+						<Grid Grid.Column="3" ColumnDefinitions="*,Auto" ZIndex="10">
+							<StackPanel Grid.Column="0" Orientation="Horizontal">
 
 							<ToggleButton IsChecked="{Binding ShowTransactionsTree, Mode=TwoWay}"
 										  Height="30" 
@@ -522,10 +514,11 @@
 								HotKey="Escape"
 								Command="{Binding Transactions.ClearSelectionCommand}" />
 
-						</StackPanel>
-						<StackPanel Orientation="Horizontal" Grid.Column="3" HorizontalAlignment="Right">
+							</StackPanel>
+							<StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
 							<Button x:Name="MultiSelectTagButton"
 									Classes="MultiSelectTag"
+									VerticalAlignment="Center"
 									IsVisible="{Binding Transactions.CanAddTagToSelectedTransactions}"
 									ToolTip.Tip="Добавить тег выделенным транзакциям">
 								<StackPanel Orientation="Horizontal" Spacing="5">
@@ -586,13 +579,13 @@
 												</StackPanel>
 												<StackPanel Orientation="Horizontal"
 															HorizontalAlignment="Right"
-															Spacing="0">
+															Spacing="6">
 													<Button Content="OK"
-															Classes="DialogButton MultiSelectTagAction"
+															Classes="ToolPill MultiSelectTagAction"
 															IsDefault="True"
 															Click="OnAddTagToSelectionClick" />
 													<Button Content="Отмена"
-															Classes="DialogButton MultiSelectTagAction Cancel"
+															Classes="ToolPill MultiSelectTagAction"
 															IsCancel="True"
 															Click="OnCancelAddTagToSelectionClick" />
 												</StackPanel>
@@ -601,13 +594,8 @@
 									</Flyout>
 								</Button.Flyout>
 							</Button>
-							<ToggleButton IsChecked="{Binding Transactions.EnableMultiSelect}"
-										  Height="30"
-										  VerticalAlignment="Center"
-										  Margin="5 0">
-								<mi:MaterialIcon Kind="PlaylistCheck" />
-							</ToggleButton >
-						</StackPanel>
+							</StackPanel>
+						</Grid>
 
 						<Grid Grid.Column="0"
 							  Grid.RowSpan="2"

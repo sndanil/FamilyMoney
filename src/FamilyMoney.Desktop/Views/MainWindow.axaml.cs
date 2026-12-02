@@ -184,4 +184,24 @@ public partial class MainWindow : Window
         MultiSelectTagTextBox.Text = string.Empty;
         MultiSelectTagButton.Flyout?.Hide();
     }
+
+    public async Task OpenAddTagFlyoutForContextAsync(TransactionRowViewModel row)
+    {
+        await Task.Yield();
+
+        if (DataContext is not MainViewModel viewModel)
+        {
+            return;
+        }
+
+        if (!row.IsSelected)
+        {
+            await viewModel.Transactions.SelectWithModifiersAsync(row, false, false);
+        }
+
+        viewModel.Transactions.EnableMultiSelect = true;
+        MultiSelectTagTextBox.Text = string.Empty;
+        MultiSelectTagButton.Flyout?.ShowAt(MultiSelectTagButton);
+        MultiSelectTagTextBox.Focus();
+    }
 }
