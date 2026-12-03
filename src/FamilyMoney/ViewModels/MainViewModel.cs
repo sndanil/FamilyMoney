@@ -41,6 +41,15 @@ public partial class MainViewModel : ViewModelBase
     public partial bool IsPaneOpen { get; set; }
 
     [ObservableProperty]
+    public partial bool IsRecentActionsPaneOpen { get; set; }
+
+    public double RecentActionsPaneWidth => IsRecentActionsPaneOpen ? RecentActionsPaneExpandedWidth : 0;
+
+    public double RecentActionsPaneOffset => IsRecentActionsPaneOpen ? 0 : -RecentActionsPaneExpandedWidth;
+
+    private const double RecentActionsPaneExpandedWidth = 320;
+
+    [ObservableProperty]
     public partial bool ShowTransactionsTree { get; set; } = true;
 
     /// <summary>Главный экран мобильного интерфейса показывает сводку по категориям, а не дни.</summary>
@@ -132,6 +141,11 @@ public partial class MainViewModel : ViewModelBase
         if (e.PropertyName != nameof(CurrentPanel))
         {
             return;
+        }
+
+        if (CurrentPanel != MainPanel.Transactions)
+        {
+            IsRecentActionsPaneOpen = false;
         }
 
         if (CurrentPanel == MainPanel.Transactions)
@@ -246,5 +260,22 @@ public partial class MainViewModel : ViewModelBase
     {
         CurrentPanel = panel;
         await Task.CompletedTask;
+    }
+
+    partial void OnIsRecentActionsPaneOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(RecentActionsPaneWidth));
+        OnPropertyChanged(nameof(RecentActionsPaneOffset));
+    }
+
+    [RelayCommand]
+    public void ToggleRecentActionsPane()
+    {
+        if (!IsRecentActionsPaneOpen)
+        {
+            CurrentPanel = MainPanel.Transactions;
+        }
+
+        IsRecentActionsPaneOpen = !IsRecentActionsPaneOpen;
     }
 }

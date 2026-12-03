@@ -289,6 +289,7 @@
 																IconColor="{Binding IconColor}"
 																EntityName="{Binding Name}"
 																Fallback="{x:Static icons:MaterialIconKind.TagOutline}"
+																ShowBackground="False"
 																BadgeSize="36" />
 
 											<StackPanel Grid.Column="1" Margin="10 0" VerticalAlignment="Center" Spacing="2">
@@ -341,6 +342,7 @@
 												IconColor="{Binding SelectedCategory.IconColor}"
 												EntityName="{Binding SelectedCategory.Name}"
 												Fallback="{x:Static icons:MaterialIconKind.TagOutline}"
+												ShowBackground="False"
 												BadgeSize="56" />
 
 							<StackPanel Grid.Column="1" Margin="14 0" VerticalAlignment="Center" Spacing="4">

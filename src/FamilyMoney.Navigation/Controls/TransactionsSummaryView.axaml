@@ -27,6 +27,7 @@
                                 IconColor="{Binding Category.IconColor}"
                                 EntityName="{Binding Category.Name}"
                                 Fallback="{x:Static icons:MaterialIconKind.TagOutline}"
+                                ShowBackground="False"
                                 VerticalAlignment="Center" />
             <TextBlock Grid.Column="1"
                        Text="{Binding DisplayName}"

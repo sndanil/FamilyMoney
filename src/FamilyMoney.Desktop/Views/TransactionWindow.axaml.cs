@@ -35,6 +35,7 @@ public partial class TransactionWindow :Window
         // поэтому перехватываем его на туннельной стадии.
         CommentTextBox.AddHandler(InputElement.KeyDownEvent, CommentTextBox_KeyDown, RoutingStrategies.Tunnel);
         TagCompleteBox.AddHandler(InputElement.KeyDownEvent, TagInputKeyDownTunnel, RoutingStrategies.Tunnel);
+        TransactionDatePicker.AddHandler(InputElement.KeyDownEvent, DatePickerKeyDown, RoutingStrategies.Tunnel);
 
         // Отступ пунктов выпадающего списка задаём контейнеру: у закрытого ComboBox отступа нет.
         AccountComboBox.ContainerPrepared += AccountComboBox_ContainerPrepared;
@@ -516,6 +517,27 @@ public partial class TransactionWindow :Window
 
         ViewModel.SelectTagCommand.Execute(tag);
         TagCompleteBox.SelectedItem = null;
+    }
+
+    private void DatePickerKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None
+            || TransactionDatePicker.IsDropDownOpen
+            || ViewModel is not { } viewModel)
+        {
+            return;
+        }
+
+        if (e.Key == Key.Up)
+        {
+            viewModel.PrevDayCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Down)
+        {
+            viewModel.NextDayCommand.Execute(null);
+            e.Handled = true;
+        }
     }
 
 }

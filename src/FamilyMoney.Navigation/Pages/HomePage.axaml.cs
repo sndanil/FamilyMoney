@@ -147,6 +147,17 @@ public partial class HomePage : ContentPage
         _ = OpenPeerSyncAsync();
     }
 
+    private async void OnRecentActionsClick(object? sender, RoutedEventArgs e)
+    {
+        var shell = this.FindAncestorOfType<AppShell>();
+        if (shell == null || shell.NavigationPage.CurrentPage is RecentActionsPage)
+        {
+            return;
+        }
+
+        await shell.NavigationPage.PushAsync(new RecentActionsPage { DataContext = DataContext });
+    }
+
     private void OnSyncCloudClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is MainViewModel viewModel)

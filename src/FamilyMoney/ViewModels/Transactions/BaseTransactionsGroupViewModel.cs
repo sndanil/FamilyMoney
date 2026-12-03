@@ -17,5 +17,8 @@ public partial class BaseTransactionsGroupViewModel : ViewModelBase
 
     [ObservableProperty]
     public partial bool IsSelected {  get; set; }
+
+    [ObservableProperty]
+    public partial bool IsSelectionHighlighted { get; set; }
 }
 

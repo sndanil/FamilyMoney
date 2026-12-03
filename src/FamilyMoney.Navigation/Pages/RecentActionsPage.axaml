@@ -1,0 +1,9 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:FamilyMoney.Navigation.Controls"
+             xmlns:vm="using:FamilyMoney.ViewModels"
+             x:Class="FamilyMoney.Navigation.Pages.RecentActionsPage"
+             x:DataType="vm:MainViewModel"
+             Header="Последние действия">
+  <controls:RecentActionsView />
+</ContentPage>

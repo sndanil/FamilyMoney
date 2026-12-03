@@ -3,6 +3,7 @@
              x:Class="FamilyMoney.App"
 			 xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
              xmlns:chrome="using:Avalonia.Controls.Chrome"
+			 xmlns:behaviors="using:FamilyMoney.Behaviours"
              xmlns:local="using:FamilyMoney"
              RequestedThemeVariant="Default">
              <!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
@@ -45,6 +46,10 @@
 			<Setter Property="HorizontalContentAlignment" Value="Right" />
 			<Setter Property="Height" Value="20" />
 			<Setter Property="HorizontalAlignment" Value="Stretch" />
+		</Style>
+
+		<Style Selector="Window">
+			<Setter Property="behaviors:SmoothScrollBehavior.IsEnabled" Value="True" />
 		</Style>
 
 		<Style Selector="Window.Dialog">
