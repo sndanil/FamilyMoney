@@ -17,6 +17,24 @@
 			<ResourceDictionary.MergedDictionaries>
 				<ResourceInclude Source="avares://FamilyMoney.Navigation/Themes/AppThemeResources.axaml" />
 			</ResourceDictionary.MergedDictionaries>
+
+			<!-- Выпадающая панель рисует фон, рамку и скругление сама (Border.DropdownPanel),
+			     поэтому у FlyoutPresenter не должно быть своей плашки, рамки и отступов:
+			     иначе вокруг панели появляется вторая, другого цвета и радиуса. -->
+			<ControlTheme x:Key="FlatFlyoutPresenter" TargetType="FlyoutPresenter">
+				<Setter Property="Padding" Value="0" />
+				<Setter Property="HorizontalContentAlignment" Value="Stretch" />
+				<Setter Property="VerticalContentAlignment" Value="Stretch" />
+				<Setter Property="Template">
+					<ControlTemplate>
+						<ContentPresenter Background="Transparent"
+										  Content="{TemplateBinding Content}"
+										  ContentTemplate="{TemplateBinding ContentTemplate}"
+										  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+										  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+					</ControlTemplate>
+				</Setter>
+			</ControlTheme>
 		</ResourceDictionary>
 	</Application.Resources>
 	

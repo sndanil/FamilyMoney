@@ -61,13 +61,7 @@
     </Style>
   </UserControl.Styles>
 
-  <Border Width="320"
-          Padding="12"
-          CornerRadius="14"
-          Background="{DynamicResource DialogBackBrush}"
-          BorderBrush="{DynamicResource LikeGridLinesBrush}"
-          BorderThickness="1"
-          BoxShadow="0 8 24 0 #30000000">
+  <Border Classes="DropdownPanel">
     <StackPanel Spacing="10">
       <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="4">
         <Button Classes="Chip" Classes.Selected="{Binding IsDayMode}"

@@ -95,6 +95,18 @@
     <Setter Property="Background" Value="{DynamicResource HoverBackBrush}" />
   </Style>
 
+  <!-- Выпадающая панель панели инструментов: один и тот же вид у выбора периода,
+       фильтра и установки тегов — фон, рамка, скругление и тень совпадают. -->
+  <Style Selector="Border.DropdownPanel">
+    <Setter Property="Width" Value="320" />
+    <Setter Property="Padding" Value="12" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Background" Value="{DynamicResource DialogBackBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LikeGridLinesBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BoxShadow" Value="0 8 24 0 #30000000" />
+  </Style>
+
   <Style Selector="Button.ToolNav">
     <Setter Property="Width" Value="32" />
     <Setter Property="Height" Value="32" />
