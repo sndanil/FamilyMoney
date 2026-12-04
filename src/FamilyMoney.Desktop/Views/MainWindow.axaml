@@ -36,12 +36,14 @@
 		</Style>
 		<Style Selector="StackPanel.SideBarMenu">
 			<Setter Property="Orientation" Value="Vertical"/>
-			<Setter Property="Margin" Value="0" />
+			<!-- Сдвиг вправо на половину просвета между панелью и карточками счетов:
+			     иконки оказываются по центру видимой полосы меню, а не самой панели. -->
+			<Setter Property="Margin" Value="3 0 0 0" />
 		</Style>
 		<Style Selector="Border.SideBarMenuItem">
 			<Setter Property="Background" Value="Transparent" />
 			<Setter Property="CornerRadius" Value="8" />
-			<Setter Property="Margin" Value="3 1" />
+			<Setter Property="Margin" Value="4 1 0 1" />
 		</Style>
 		<Style Selector="Border.SideBarMenuItem StackPanel">
 			<Setter Property="Orientation" Value="Horizontal"/>
@@ -235,7 +237,7 @@
 				<Button HorizontalAlignment="Left"
 						Width="32"
 						Height="32"
-						Margin="7 12"
+						Margin="10 12"
 						Background="Transparent"
 						Command="{Binding TriggerPaneCommand}">
 					<mi:MaterialIcon Kind="Menu" />

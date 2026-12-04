@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui"
+﻿<Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -63,10 +63,13 @@
 			<Border Classes="Account" Classes.IsGroup="{Binding IsGroup}">
 				<Grid>
 					<Grid ColumnDefinitions="auto auto * auto">
+						<!-- Небольшой отступ внутри строки: в выпадающем списке иконка не
+						     касается края панели, а выделение остаётся на всю ширину. -->
 						<iconControls:IconBadge Grid.Column="1"
 											BadgeSize="30"
 											ShowFallback="False"
 											CollapseWhenEmpty="True"
+											Margin="10 0 0 0"
 											ImageData="{Binding ImageData}"
 											Icon="{Binding Icon}"
 											IconColor="{Binding IconColor}"
