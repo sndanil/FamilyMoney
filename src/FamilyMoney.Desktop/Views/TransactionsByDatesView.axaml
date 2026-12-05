@@ -252,7 +252,7 @@
 													 VerticalAlignment="Center" />
 									<TextBlock Classes="Title"
 											   MinWidth="70"
-											   Text="{Binding Date, StringFormat=dd MMMM yyyy}" />
+											   Text="{Binding Date, StringFormat='dd MMMM yyyy, dddd'}" />
 								</StackPanel>
 							</Grid>
 							<controls:RippleLayer RippleBrush="{DynamicResource TextPrimaryBrush}" />
