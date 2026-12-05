@@ -513,8 +513,15 @@
 							<Button x:Name="MultiSelectTagButton"
 									Classes="MultiSelectTag"
 									VerticalAlignment="Center"
-									IsVisible="{Binding Transactions.CanAddTagToSelectedTransactions}"
 									ToolTip.Tip="Добавить тег выделенным транзакциям">
+								<!-- Кнопка нужна только в списке по дням: в дереве выделяются
+								     группы категорий, а тег ставится отдельным транзакциям. -->
+								<Button.IsVisible>
+									<MultiBinding Converter="{x:Static BoolConverters.And}">
+										<Binding Path="!ShowTransactionsTree" />
+										<Binding Path="Transactions.CanAddTagToSelectedTransactions" />
+									</MultiBinding>
+								</Button.IsVisible>
 								<StackPanel Orientation="Horizontal" Spacing="5">
 									<mi:MaterialIcon Kind="TagPlus" />
 									<TextBlock Text="Добавить тег" VerticalAlignment="Center" />

@@ -185,7 +185,7 @@ public partial class MainWindow : Window
         MultiSelectTagButton.Flyout?.Hide();
     }
 
-    public async Task OpenAddTagFlyoutForContextAsync(TransactionRowViewModel row)
+    public async Task OpenAddTagFlyoutForContextAsync(TransactionRowViewModel row, Control? anchor = null)
     {
         await Task.Yield();
 
@@ -201,7 +201,9 @@ public partial class MainWindow : Window
 
         viewModel.Transactions.EnableMultiSelect = true;
         MultiSelectTagTextBox.Text = string.Empty;
-        MultiSelectTagButton.Flyout?.ShowAt(MultiSelectTagButton);
+        // В дереве кнопка «Добавить тег» скрыта, поэтому флайаут показываем
+        // у строки, на которой открыли контекстное меню.
+        MultiSelectTagButton.Flyout?.ShowAt(anchor ?? MultiSelectTagButton);
         MultiSelectTagTextBox.Focus();
     }
 }

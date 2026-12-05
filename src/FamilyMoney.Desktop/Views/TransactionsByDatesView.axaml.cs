@@ -37,7 +37,7 @@ public partial class TransactionsByDatesView : UserControl
 
     private async void OnAddTagFromContextMenuClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is not MenuItem { DataContext: TransactionRowViewModel row })
+        if (sender is not MenuItem { DataContext: TransactionRowViewModel row } menuItem)
         {
             return;
         }
@@ -45,8 +45,13 @@ public partial class TransactionsByDatesView : UserControl
         var mainWindow = this.FindAncestorOfType<MainWindow>();
         if (mainWindow != null)
         {
-            await mainWindow.OpenAddTagFlyoutForContextAsync(row);
+            await mainWindow.OpenAddTagFlyoutForContextAsync(row, GetContextMenuAnchor(menuItem));
         }
+    }
+
+    private static Control? GetContextMenuAnchor(MenuItem menuItem)
+    {
+        return (menuItem.Parent as ContextMenu)?.PlacementTarget;
     }
 
     private static bool IsInsideButton(Control? control)

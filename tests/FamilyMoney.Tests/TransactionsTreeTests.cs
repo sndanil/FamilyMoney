@@ -277,6 +277,7 @@ public sealed class TransactionsTreeTests : IDisposable
         Assert.Equal(3, visibleRows.Length);
 
         await viewModel.SelectWithModifiersAsync(visibleRows[0], false, false, visibleRows);
+        Assert.True(viewModel.CanAddTagToSelectedTransactions);
         await viewModel.SelectWithModifiersAsync(visibleRows[2], true, false, visibleRows);
         Assert.Equal(
             new[] { visibleRows[0].Id, visibleRows[2].Id },
@@ -343,7 +344,7 @@ public sealed class TransactionsTreeTests : IDisposable
     }
 
     [Fact]
-    public async Task SelectingCategory_HighlightsItsDescendantsWithoutSelectingThemIndividually()
+    public async Task SelectingCategory_SelectsOnlyThatRowWithoutTouchingDescendants()
     {
         var (repository, configuration) = CreateRepository();
         var category = new CreditCategory { Id = Guid.NewGuid(), Name = "Дом" };
@@ -363,11 +364,9 @@ public sealed class TransactionsTreeTests : IDisposable
             group => group.Category?.Id == category.Id);
         await viewModel.SelectAsync(categoryGroup);
 
-        Assert.True(categoryGroup.IsSelectionHighlighted);
+        Assert.True(categoryGroup.IsSelected);
         Assert.All(categoryGroup.SubCategories, subCategory =>
         {
-            Assert.True(subCategory.IsSelectionHighlighted);
-            Assert.All(subCategory.Transactions, transaction => Assert.True(transaction.IsSelectionHighlighted));
             Assert.False(subCategory.IsSelected);
             Assert.All(subCategory.Transactions, transaction => Assert.False(transaction.IsSelected));
         });
@@ -377,7 +376,7 @@ public sealed class TransactionsTreeTests : IDisposable
     }
 
     [Fact]
-    public async Task SelectingAllTransactions_HighlightsTheirSubCategoryAndThenCategory()
+    public async Task SelectingAllTransactions_DoesNotSelectTheirGroups()
     {
         var (repository, configuration) = CreateRepository();
         var category = new CreditCategory { Id = Guid.NewGuid(), Name = "Дом" };
@@ -406,20 +405,15 @@ public sealed class TransactionsTreeTests : IDisposable
         var billsRow = Assert.Single(visibleRows, row => row.SubCategory?.Id == bills.Id);
 
         await viewModel.SelectWithModifiersAsync(foodRows[0], false, false, visibleRows);
-        Assert.False(foodGroup.IsSelectionHighlighted);
-        Assert.False(categoryGroup.IsSelectionHighlighted);
+        Assert.False(foodGroup.IsSelected);
+        Assert.False(categoryGroup.IsSelected);
+        Assert.True(viewModel.CanAddTagToSelectedTransactions);
 
         await viewModel.SelectWithModifiersAsync(foodRows[1], true, false, visibleRows);
-
-        Assert.True(foodGroup.IsSelectionHighlighted);
-        Assert.False(billsGroup.IsSelectionHighlighted);
-        Assert.False(categoryGroup.IsSelectionHighlighted);
-
         await viewModel.SelectWithModifiersAsync(billsRow, true, false, visibleRows);
 
-        Assert.True(foodGroup.IsSelectionHighlighted);
-        Assert.True(billsGroup.IsSelectionHighlighted);
-        Assert.True(categoryGroup.IsSelectionHighlighted);
+        Assert.Equal(3, viewModel.SelectedTransactionGroups.Count);
+        Assert.All(visibleRows, row => Assert.True(row.IsSelected));
         Assert.False(foodGroup.IsSelected);
         Assert.False(billsGroup.IsSelected);
         Assert.False(categoryGroup.IsSelected);
