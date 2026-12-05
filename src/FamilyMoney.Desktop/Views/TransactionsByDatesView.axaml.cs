@@ -7,9 +7,22 @@ using FamilyMoney.ViewModels;
 namespace FamilyMoney.Views;
 public partial class TransactionsByDatesView : UserControl
 {
+    /// <summary>
+    /// Ширина панели операций, ниже которой дата дня прижимается к левому краю:
+    /// по центру она не успевает показать дату целиком.
+    /// </summary>
+    private const double NarrowPanelWidth = 600;
+
     public TransactionsByDatesView()
     {
         InitializeComponent();
+
+        SizeChanged += OnSizeChanged;
+    }
+
+    private void OnSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        DaysPanel.Classes.Set("NarrowDays", e.NewSize.Width < NarrowPanelWidth);
     }
 
     private async void OnTransactionPointerPressed(object? sender, PointerPressedEventArgs e)

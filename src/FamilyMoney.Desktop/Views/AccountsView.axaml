@@ -91,6 +91,13 @@
 			<Setter Property="VerticalAlignment" Value="Center" />
 			<Setter Property="HorizontalAlignment" Value="Right" />
 		</Style>
+		<!-- Сумма группы рисуется поверх подписи: в узкой панели они не смешиваются,
+		     а сумма остаётся читаемой. Фон берём у самой строки, чтобы заплатка не выделялась. -->
+		<Style Selector="Border.Account.Group SelectableTextBlock#AccountSum">
+			<Setter Property="Background" Value="{ReflectionBinding $parent[Border].Background}" />
+			<Setter Property="Padding" Value="10 0" />
+			<Setter Property="ZIndex" Value="1" />
+		</Style>
 		<Style Selector="Border.Account.Selected">
 			<Setter Property="Background" Value="{DynamicResource SelectedBackBrush}" />
 		</Style>
@@ -123,6 +130,15 @@
 		</Style>
 		<Style Selector="StackPanel.Group">
 			<Setter Property="HorizontalAlignment" Value="Center" />
+		</Style>
+		<!-- Узкая панель: подпись группы жмётся влево, чтобы успеть показать больше текста. -->
+		<Style Selector="Grid#MainContainer.NarrowAccounts StackPanel.GroupCaption">
+			<Setter Property="HorizontalAlignment" Value="Left" />
+			<Setter Property="Margin" Value="38 0 8 0" />
+		</Style>
+		<!-- В режиме перестановки слева появляется ручка переноса — отступаем ещё и на неё. -->
+		<Style Selector="Grid#MainContainer.NarrowAccounts StackPanel.GroupCaption.ShiftForMove">
+			<Setter Property="Margin" Value="73 0 8 0" />
 		</Style>
 		<Style Selector="Button.Expander">
 			<Setter Property="Background" Value="{ReflectionBinding $parent[Border].Background}" />
@@ -336,7 +352,7 @@
 												Grid.ColumnSpan="5"
 												Orientation="Horizontal"
 												VerticalAlignment="Center"
-												HorizontalAlignment="Center"
+												Classes="GroupCaption"
 												IsVisible="{Binding IsGroup}"
 												Classes.Group="True"
 												Classes.ShiftForMove="{Binding $parent[UserControl].((vm:AccountsViewModel)DataContext).ShowHiddenReorder}">

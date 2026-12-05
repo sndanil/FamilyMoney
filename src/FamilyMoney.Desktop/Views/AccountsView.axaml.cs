@@ -10,6 +10,12 @@ namespace FamilyMoney.Views;
 
 public partial class AccountsView : UserControl
 {
+    /// <summary>
+    /// Ширина панели, ниже которой подпись группы прижимается к левому краю:
+    /// по центру она не успевает показать название целиком.
+    /// </summary>
+    private const double NarrowPaneWidth = 420;
+
     private Point _ghostPosition = new(0, 0);
     private readonly Point _mouseOffset = new(-5, -5);
 
@@ -19,8 +25,14 @@ public partial class AccountsView : UserControl
     {
         InitializeComponent();
 
+        SizeChanged += OnSizeChanged;
         AddHandler(DragDrop.DragOverEvent, DragOver);
         AddHandler(DragDrop.DropEvent, Drop);
+    }
+
+    private void OnSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        MainContainer.Classes.Set("NarrowAccounts", e.NewSize.Width < NarrowPaneWidth);
     }
 
     protected override void OnLoaded(RoutedEventArgs e)

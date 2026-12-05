@@ -184,9 +184,22 @@
 		<Style Selector="Button.DayHeaderButton:pressed">
 			<Setter Property="RenderTransform" Value="none" />
 		</Style>
+		<!-- Суммы дня рисуются поверх даты: в узкой панели они закрывают её,
+		     а не смешиваются с ней. Фон берём у шапки, чтобы заплатка не выделялась. -->
+		<Style Selector="StackPanel.DaySums">
+			<Setter Property="Background" Value="{ReflectionBinding $parent[Button].Background}" />
+		</Style>
+		<Style Selector="StackPanel.DayCaption">
+			<Setter Property="HorizontalAlignment" Value="Center" />
+		</Style>
+		<!-- Узкая панель: дата жмётся влево, чтобы успеть показать больше текста. -->
+		<Style Selector="ScrollViewer#DaysPanel.NarrowDays StackPanel.DayCaption">
+			<Setter Property="HorizontalAlignment" Value="Left" />
+			<Setter Property="Margin" Value="46 0 8 0" />
+		</Style>
 	</UserControl.Styles>
 
-	<ScrollViewer>
+	<ScrollViewer Name="DaysPanel">
 		<ItemsControl ItemsSource="{Binding TransactionsDyDates}">
 			<ItemsControl.ItemsPanel>
 				<ItemsPanelTemplate>
@@ -203,7 +216,7 @@
 								ToolTip.Tip="Свернуть / развернуть день">
 							<Panel>
 							<Grid>
-								<Grid ColumnDefinitions="Auto,*,Auto" Margin="10 0">
+								<Grid ColumnDefinitions="Auto,*,Auto" Margin="10 0" ZIndex="1">
 									<mi:MaterialIcon Grid.Column="0"
 													 Kind="ChevronRight"
 													 Width="16" Height="16"
@@ -223,6 +236,7 @@
 									<StackPanel Grid.Column="2"
 												Orientation="Horizontal"
 												Spacing="12"
+												Classes="DaySums"
 												HorizontalAlignment="Right"
 												VerticalAlignment="Center">
 										<SelectableTextBlock Classes="Sum Debet"
@@ -242,7 +256,7 @@
 
 								<StackPanel Orientation="Horizontal"
 											Spacing="8"
-											HorizontalAlignment="Center"
+											Classes="DayCaption"
 											VerticalAlignment="Center">
 									<StackPanel.RenderTransform>
 										<TranslateTransform X="-12" />
