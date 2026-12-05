@@ -278,4 +278,11 @@ public partial class MainViewModel : ViewModelBase
 
         IsRecentActionsPaneOpen = !IsRecentActionsPaneOpen;
     }
+
+    /// <summary>Переключает список операций: дерево по категориям ↔ дни (F2).</summary>
+    [RelayCommand]
+    public void ToggleTransactionsTree()
+    {
+        ShowTransactionsTree = !ShowTransactionsTree;
+    }
 }

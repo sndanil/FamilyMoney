@@ -3,9 +3,11 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using CommunityToolkit.Mvvm.Messaging;
 using FamilyMoney.Messages;
+using FamilyMoney.Services;
 using FamilyMoney.ViewModels;
 using FamilyMoney.ViewModels.Settings;
 using Microsoft.Extensions.DependencyInjection;
+using System.Windows.Input;
 
 namespace FamilyMoney.Views;
 
@@ -22,6 +24,9 @@ public partial class MainWindow : Window
 
         Opened += OnOpened;
         Closing += OnClosing;
+        // Функциональные клавиши перехватываем на туннеле: так они срабатывают,
+        // даже когда фокус у списка операций или у кнопки.
+        AddHandler(KeyDownEvent, OnHotKeyDown, RoutingStrategies.Tunnel);
 
         WeakReferenceMessenger.Default.Register<MainWindow, ModelEditMessage<AccountViewModel>>(this, static (w, m) =>
         {
@@ -205,5 +210,78 @@ public partial class MainWindow : Window
         // у строки, на которой открыли контекстное меню.
         MultiSelectTagButton.Flyout?.ShowAt(anchor ?? MultiSelectTagButton);
         MultiSelectTagTextBox.Focus();
+    }
+
+    /// <summary>
+    /// Горячие клавиши панели операций: F2 — дерево/дни, F4–F6 — расход/доход/перевод,
+    /// F7 — фильтр, F9 — синхронизация. Alt+C, Alt+D и Alt+T остаются на кнопках.
+    /// </summary>
+    private void OnHotKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (DataContext is not MainViewModel viewModel
+            || viewModel.CurrentPanel != MainPanel.Transactions)
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.F2:
+                viewModel.ToggleTransactionsTreeCommand.Execute(null);
+                e.Handled = true;
+                break;
+
+            case Key.F4:
+                ExecuteIfPossible(viewModel.Transactions.AddCreditCommand, e);
+                break;
+
+            case Key.F5:
+                ExecuteIfPossible(viewModel.Transactions.AddDebetCommand, e);
+                break;
+
+            case Key.F6:
+                ExecuteIfPossible(viewModel.Transactions.AddTransferCommand, e);
+                break;
+
+            case Key.F7:
+                ToggleFilterFlyout();
+                e.Handled = true;
+                break;
+
+            case Key.F9:
+                if (SyncButton.IsEnabled)
+                {
+                    OnSyncClick(SyncButton, e);
+                    e.Handled = true;
+                }
+
+                break;
+        }
+    }
+
+    private static void ExecuteIfPossible(ICommand command, KeyEventArgs e)
+    {
+        if (command.CanExecute(null))
+        {
+            command.Execute(null);
+            e.Handled = true;
+        }
+    }
+
+    private void ToggleFilterFlyout()
+    {
+        if (FilterButton.Flyout is not { } flyout)
+        {
+            return;
+        }
+
+        if (flyout.IsOpen)
+        {
+            flyout.Hide();
+        }
+        else
+        {
+            flyout.ShowAt(FilterButton);
+        }
     }
 }
