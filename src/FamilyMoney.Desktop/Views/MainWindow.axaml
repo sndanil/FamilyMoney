@@ -1,4 +1,4 @@
-﻿<Window xmlns="https://github.com/avaloniaui"
+<Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
 		xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
 		xmlns:services="clr-namespace:FamilyMoney.Services;assembly=FamilyMoney"
@@ -651,6 +651,33 @@
 
 				<views:SettingsView DataContext="{Binding Settings}"
 					IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).CurrentPanel, Converter={StaticResource isEqualToConverter}, ConverterParameter={x:Static services:MainPanel.Settings}}" />
+
+				<Border HorizontalAlignment="Center"
+						VerticalAlignment="Bottom"
+						Margin="0 0 0 18"
+						Padding="14 10"
+						CornerRadius="12"
+						Background="{DynamicResource CardBackBrush}"
+						BorderBrush="{DynamicResource AccentBrush}"
+						BorderThickness="1"
+						ZIndex="100"
+						IsVisible="{Binding Settings.Update.IsBannerVisible}">
+					<StackPanel Orientation="Horizontal" Spacing="12">
+						<mi:MaterialIcon Kind="CloudSync"
+										 Width="20"
+										 Height="20"
+										 VerticalAlignment="Center"
+										 Foreground="{DynamicResource AccentBrush}" />
+						<TextBlock Text="{Binding Settings.Update.BannerText}"
+								   VerticalAlignment="Center" />
+						<Button Classes="Primary"
+								Content="Подробнее"
+								Click="OnUpdateBannerClick" />
+						<Button Classes="Outline"
+								Content="Позже"
+								Command="{Binding Settings.Update.DismissBannerCommand}" />
+					</StackPanel>
+				</Border>
 			</Grid>
 		</SplitView.Content>
 	</SplitView>

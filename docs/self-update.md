@@ -1,11 +1,12 @@
 # Самообновление Windows и Android: проект
 
-Статус: **этап 0 (контракт релиза) реализован в рабочем дереве; этапы 1–4
-не начаты**. Документ описывает механизм целиком: контракт релиза, общий код
-проверки, установку на Windows и Android, откат, безопасность и порядок
-внедрения. Связанные файлы: `.github/workflows/release.yml`,
-`packaging/update/manifest.py`, `src/FamilyMoney.Android/FamilyMoney.Android.csproj`,
-`src/Desktop.Publish.props`, `src/FamilyMoney/AppInit.cs`, `README.md`.
+Статус: **этапы 0–1 реализованы в рабочем дереве; этапы 2–4 не начаты**.
+Документ описывает механизм целиком: контракт релиза, общий код проверки,
+установку на Windows и Android, откат, безопасность и порядок внедрения.
+Связанные файлы: `.github/workflows/release.yml`, `packaging/update/manifest.py`,
+`src/FamilyMoney.Updates/`, `src/FamilyMoney/ViewModels/Settings/UpdateViewModel.cs`,
+`src/FamilyMoney.Android/FamilyMoney.Android.csproj`, `src/Desktop.Publish.props`,
+`src/FamilyMoney/AppInit.cs`, `README.md`.
 
 ## 1. Цель и границы
 
@@ -388,25 +389,14 @@ FamilyMoney.Desktop / FamilyMoney.Android → FamilyMoney + FamilyMoney.Updates
 services.AddSingleton(new UpdateStateStore(
     Path.Combine(GlobalConfiguration.HomeFolder, "updates")));
 services.AddSingleton<IUpdatePreferences, GlobalConfigurationUpdatePreferences>();
-services.AddSingleton<GitHubReleaseClient>();
+services.AddSingleton(UpdateOptions.Detect());
+services.AddSingleton(sp => GitHubReleaseClient.Create(
+    sp.GetService<ILogger<GitHubReleaseClient>>()));
 services.AddSingleton<IUpdateService, UpdateService>();
 ```
 
-Платформенный `ConfigureServices` (вызывается после общего) добавляет:
-
-```csharp
-// Desktop, Windows
-services.AddSingleton<IUpdateInstaller, WindowsUpdateInstaller>();
-// Desktop, Linux (проект тот же, но updater только для Windows)
-services.AddSingleton<IUpdateInstaller, NullUpdateInstaller>();
-// Android
-services.AddSingleton<IUpdateInstaller, AndroidUpdateInstaller>();
-// Design mode / Navigation.Desktop
-services.AddSingleton<IUpdateInstaller, NullUpdateInstaller>();
-```
-
-`UpdateService` получает `IUpdateInstaller` лениво, поэтому порядок регистрации
-не важен.
+`IUpdateInstaller` и платформенные установщики появятся на этапах 2–3; на
+этапе 1 `UpdateService` умеет только проверять и отдавать `UpdateInfo`.
 
 ### 5.3 Проверка обновлений
 
@@ -460,6 +450,7 @@ If-None-Match: "<etag из прошлой проверки>"
 |---|---|---|
 | `UpdateAvailable` | «Доступна версия …» + заметки | предлагает скачать |
 | `UpToDate` | «У вас последняя версия» | — |
+| `Throttled` | «Проверено недавно…» | не ходит в сеть до истечения интервала |
 | `Skipped` | «Версия … пропущена» | не предлагает автоматически |
 | `Disabled` | «Проверка обновлений выключена» | — |
 | `DevelopmentBuild` | «Локальная сборка» | установка недоступна |
@@ -1147,13 +1138,17 @@ session.Commit(pending.IntentSender);
 APK подписан; старый APK не публикуется; повторный запуск не ломает релиз.
 Первый релиз с updater-процессом появится на этапе 2 и ставится вручную.
 
-### Этап 1. Общая проверка и UI без установки
+### Этап 1. Общая проверка и UI без установки — реализован
 
-- `FamilyMoney.Updates`, `BuildInfo`, `GitHubReleaseClient`,
-  `UpdateStateStore`, `UpdateService`.
-- Карточка «Обновления» в настройках Windows и Android, баннер/диалог.
-- Кнопка «Открыть на GitHub», «Пропустить версию».
-- Автопроверка при старте, ETag, лимиты.
+- `FamilyMoney.Updates`: `BuildInfo`, `ReleaseVersion`, `UpdateManifest`,
+  `GitHubReleaseClient`, `UpdateStateStore`, `UpdateService`.
+- Карточка «Обновления» в настройках Windows и Android, баннер на Windows.
+- Кнопка «Проверить обновления», «Открыть на GitHub», «Пропустить версию»,
+  переключатель «Проверять при запуске».
+- Автопроверка при старте (через 5 с, не чаще раза в 12 ч), ETag, лимиты,
+  fallback на старые релизы без `update.json`.
+- Состояние — `%LOCALAPPDATA%\FamilyMoney\updates\state.json` (Android —
+  `FilesDir/updates/state.json`), настройки — в `RootConfiguration.Updates`.
 
 **Приёмка:** приложение показывает доступную версию и заметки; при отсутствии
 сети/лимите — понятный статус; dev-сборка не предлагает установку; тесты
@@ -1205,6 +1200,11 @@ APK подписан; старый APK не публикуется; повтор
    беспокоить.
 
 ## Приложение A. Контракты C#
+
+Ниже целевой контракт этапов 2–3. На этапе 1 реализованы `BuildInfo`,
+`ReleaseVersion`, `UpdateManifest`, `GitHubReleaseClient`, `UpdateStateStore`,
+`UpdateService.CheckAsync` и `UpdateViewModel`; `DownloadAsync`/`InstallAsync`
+появятся вместе с установщиками.
 
 ```csharp
 namespace FamilyMoney.Updates;

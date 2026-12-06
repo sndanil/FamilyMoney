@@ -35,6 +35,9 @@ public sealed class RootConfiguration
     /// </summary>
     public int? DepositWarningDays { get; set; }
 
+    /// <summary>Настройки проверки обновлений (локальные для устройства).</summary>
+    public FamilyMoney.Updates.UpdateConfiguration Updates { get; set; } = new();
+
     public int GetDepositWarningDays()
     {
         if (DepositWarningDays is not int days || days < 0)

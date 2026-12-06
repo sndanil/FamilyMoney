@@ -4,6 +4,7 @@ using FamilyMoney.Services;
 using FamilyMoney.Sync;
 using FamilyMoney.Sync.Peer;
 using FamilyMoney.State;
+using FamilyMoney.Updates;
 using FamilyMoney.ViewModels;
 using FamilyMoney.ViewModels.Settings;
 using Microsoft.Extensions.Configuration;
@@ -113,6 +114,14 @@ public static class AppInit
         services.AddSingleton<ISyncService, SyncService>();
         services.AddSingleton<PeerCloudPublisher>();
         services.AddTransient<PeerHostViewModel>();
+
+        services.AddSingleton<IUpdatePreferences, GlobalConfigurationUpdatePreferences>();
+        services.AddSingleton(UpdateOptions.Detect());
+        services.AddSingleton(_ => new UpdateStateStore(
+            Path.Combine(GlobalConfiguration.HomeFolder, "updates")));
+        services.AddSingleton(sp => GitHubReleaseClient.Create(
+            sp.GetService<ILogger<GitHubReleaseClient>>()));
+        services.AddSingleton<IUpdateService, UpdateService>();
 
         services.AddTransient<IStateManager, StateManager>();
         services.AddTransient<PeriodViewModel>();

@@ -72,6 +72,7 @@ public sealed class GlobalConfiguration : IGlobalConfiguration
         }
 
         var root = _rootConfiguration;
+        root.Updates ??= new FamilyMoney.Updates.UpdateConfiguration();
 
         foreach (var database in root.Databases)
         {

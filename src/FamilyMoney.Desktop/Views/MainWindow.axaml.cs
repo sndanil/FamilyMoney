@@ -136,6 +136,17 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnUpdateBannerClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel viewModel)
+        {
+            return;
+        }
+
+        viewModel.Settings.Update.IsBannerVisible = false;
+        viewModel.CurrentPanel = MainPanel.Settings;
+    }
+
     private async void OnPeerSyncClick(object? sender, RoutedEventArgs e)
     {
         var host = AppInit.GlobalHost?.Services.GetService<PeerHostViewModel>();

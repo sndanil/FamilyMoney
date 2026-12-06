@@ -22,6 +22,18 @@ public partial class SettingsPage : ContentPage
         ChangeDepositDays(1);
     }
 
+    private async void OnOpenReleaseClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel viewModel
+            || string.IsNullOrWhiteSpace(viewModel.Settings.Update.ReleaseUrl)
+            || TopLevel.GetTopLevel(this) is not { } topLevel)
+        {
+            return;
+        }
+
+        await topLevel.Launcher.LaunchUriAsync(new Uri(viewModel.Settings.Update.ReleaseUrl));
+    }
+
     private void ChangeDepositDays(int delta)
     {
         if (DataContext is not MainViewModel viewModel)

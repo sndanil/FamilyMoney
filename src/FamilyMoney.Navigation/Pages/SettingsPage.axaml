@@ -189,6 +189,46 @@
         </StackPanel>
       </Border>
 
+      <Border Classes="Card">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="Auto,*">
+            <Border Classes="IconWell">
+              <mi:MaterialIcon Kind="CloudSync" />
+            </Border>
+            <StackPanel Grid.Column="1" Margin="12 0 0 0" VerticalAlignment="Center" Spacing="2">
+              <TextBlock Classes="Title" Text="Обновления" />
+              <TextBlock Classes="Caption" Text="{Binding Settings.Update.CurrentVersionText}" />
+            </StackPanel>
+          </Grid>
+          <TextBlock Classes="Caption"
+                     Text="{Binding Settings.Update.Status}"
+                     TextWrapping="Wrap" />
+          <TextBlock Classes="Caption"
+                     Text="{Binding Settings.Update.ReleaseNotes}"
+                     TextWrapping="Wrap"
+                     MaxHeight="100"
+                     IsVisible="{Binding Settings.Update.HasReleaseNotes}" />
+          <Button Classes="Flat"
+                  Content="Проверить обновления"
+                  Command="{Binding Settings.Update.CheckCommand}"
+                  IsEnabled="{Binding !Settings.Update.IsChecking}" />
+          <Button Classes="Flat Quiet"
+                  Content="Открыть на GitHub"
+                  Click="OnOpenReleaseClick"
+                  IsVisible="{Binding Settings.Update.IsUpdateAvailable}" />
+          <Button Classes="Flat Quiet"
+                  Content="Пропустить версию"
+                  Command="{Binding Settings.Update.SkipVersionCommand}"
+                  IsVisible="{Binding Settings.Update.CanSkip}" />
+          <Button Classes="Flat Quiet"
+                  Content="Снять пропуск"
+                  Command="{Binding Settings.Update.ClearSkippedCommand}"
+                  IsVisible="{Binding Settings.Update.IsSkipped}" />
+          <CheckBox Content="Проверять при запуске"
+                    IsChecked="{Binding Settings.Update.CheckOnStartup, Mode=TwoWay}" />
+        </StackPanel>
+      </Border>
+
       <TextBlock Text="Базы данных"
                  FontWeight="SemiBold"
                  Margin="4 4 0 0" />
