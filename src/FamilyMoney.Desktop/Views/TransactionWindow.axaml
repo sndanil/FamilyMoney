@@ -228,6 +228,7 @@
 		</Grid>
 		<Grid Grid.Row="2" ColumnDefinitions="150 *"
 			  RowDefinitions="45 auto"
+			  RowSpacing="12"
 			  Margin="15 0 15 10"
 			  IsVisible="{Binding IsTransfer}"
 			  >
