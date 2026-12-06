@@ -5,8 +5,8 @@ using FamilyMoney.Updates;
 namespace FamilyMoney.ViewModels.Settings;
 
 /// <summary>
-/// Состояние проверки обновлений. На этапе 1 умеет только проверять и
-/// показывать ссылку на GitHub; скачивание и установка появятся позже.
+/// Состояние проверки обновлений. Проверка и показ ссылки работают на всех
+/// платформах; скачивание и установка — только там, где есть установщик.
 /// </summary>
 public partial class UpdateViewModel : ObservableObject
 {
@@ -14,10 +14,24 @@ public partial class UpdateViewModel : ObservableObject
 
     private readonly IUpdateService _updateService;
     private readonly IUpdatePreferences _preferences;
+    private readonly IAppLifecycle? _lifecycle;
+    private UpdateInfo? _currentUpdate;
+    private bool _startupResultShown;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CheckCommand))]
     public partial bool IsChecking { get; set; }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CheckCommand))]
+    [NotifyCanExecuteChangedFor(nameof(InstallCommand))]
+    public partial bool IsInstalling { get; set; }
+
+    [ObservableProperty]
+    public partial double ProgressValue { get; set; }
+
+    [ObservableProperty]
+    public partial string ProgressText { get; set; } = string.Empty;
 
     [ObservableProperty]
     public partial bool IsUpdateAvailable { get; set; }
@@ -59,7 +73,14 @@ public partial class UpdateViewModel : ObservableObject
 
     public bool HasReleaseNotes => !string.IsNullOrWhiteSpace(ReleaseNotes);
 
-    public bool CanSkip => IsUpdateAvailable && !IsSkipped;
+    public bool CanSkip => IsUpdateAvailable && !IsSkipped && !IsInstalling;
+
+    public bool CanInstall => IsUpdateAvailable
+        && !IsSkipped
+        && !IsInstalling
+        && _updateService.CanSelfUpdate
+        && _currentUpdate is { HasManifest: true }
+        && !string.IsNullOrWhiteSpace(_currentUpdate.Asset.Sha256);
 
     public string BannerText => IsUpdateAvailable
         ? $"Доступна версия {LatestVersionText}"
@@ -67,11 +88,36 @@ public partial class UpdateViewModel : ObservableObject
 
     public UpdateViewModel(
         IUpdateService updateService,
-        IUpdatePreferences preferences)
+        IUpdatePreferences preferences,
+        IAppLifecycle? lifecycle = null)
     {
         _updateService = updateService;
         _preferences = preferences;
+        _lifecycle = lifecycle;
         CheckOnStartup = preferences.Get().CheckOnStartup;
+        ApplyStartupResult(UpdateResultStore.ReadAndDelete());
+    }
+
+    public void ApplyStartupResult(UpdateResult? result)
+    {
+        if (result == null)
+        {
+            return;
+        }
+
+        Status = result.Status switch
+        {
+            UpdateResultStatus.Success => string.IsNullOrWhiteSpace(result.Message)
+                ? "Обновление установлено."
+                : result.Message,
+            UpdateResultStatus.RolledBack => string.IsNullOrWhiteSpace(result.Message)
+                ? "Не удалось запустить новую версию, восстановлена предыдущая."
+                : result.Message,
+            _ => string.IsNullOrWhiteSpace(result.Message)
+                ? "Обновление не установлено."
+                : result.Message,
+        };
+        _startupResultShown = true;
     }
 
     [RelayCommand(CanExecute = nameof(CanCheck))]
@@ -82,14 +128,14 @@ public partial class UpdateViewModel : ObservableObject
 
     public async Task CheckOnStartupAsync()
     {
-        if (!CheckOnStartup)
+        if (_startupResultShown || !CheckOnStartup)
         {
             return;
         }
 
         // Не тормозим запуск и не показываем окно поверх ещё не готового UI.
         await Task.Delay(TimeSpan.FromSeconds(5));
-        if (!CheckOnStartup)
+        if (_startupResultShown || !CheckOnStartup)
         {
             return;
         }
@@ -97,11 +143,11 @@ public partial class UpdateViewModel : ObservableObject
         await CheckInternalAsync(userInitiated: false);
     }
 
-    private bool CanCheck() => !IsChecking;
+    private bool CanCheck() => !IsChecking && !IsInstalling;
 
     private async Task CheckInternalAsync(bool userInitiated)
     {
-        if (IsChecking)
+        if (IsChecking || IsInstalling)
         {
             return;
         }
@@ -127,6 +173,65 @@ public partial class UpdateViewModel : ObservableObject
         }
     }
 
+    [RelayCommand(CanExecute = nameof(CanInstallVersion))]
+    private async Task InstallAsync()
+    {
+        if (_currentUpdate is not { } update)
+        {
+            return;
+        }
+
+        IsInstalling = true;
+        ProgressValue = 0;
+        ProgressText = "Скачивание...";
+        Status = $"Скачивание версии {update.Version}...";
+        try
+        {
+            var progress = new Progress<UpdateProgress>(value =>
+            {
+                if (value.Fraction is { } fraction)
+                {
+                    ProgressValue = fraction * 100;
+                }
+
+                ProgressText = value.TotalBytes is > 0
+                    ? $"{FormatSize(value.BytesReceived)} из {FormatSize(value.TotalBytes.Value)}"
+                    : FormatSize(value.BytesReceived);
+            });
+
+            var download = await _updateService.DownloadAsync(update, progress);
+            if (download.Status != DownloadStatus.Success
+                || string.IsNullOrWhiteSpace(download.Path))
+            {
+                Status = download.Message;
+                return;
+            }
+
+            ProgressValue = 100;
+            ProgressText = "Установка...";
+            Status = "Установка обновления...";
+            var result = await _updateService.InstallAsync(update, download.Path);
+            Status = result.Message;
+            if (result.Status == InstallStatus.RestartPending)
+            {
+                ProgressText = "Перезапуск...";
+                _lifecycle?.RequestExitForRestart();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            Status = "Установка отменена.";
+        }
+        catch (Exception)
+        {
+            Status = "Не удалось установить обновление.";
+        }
+        finally
+        {
+            IsInstalling = false;
+        }
+    }
+
     private void Apply(UpdateCheckResult result)
     {
         switch (result.Status)
@@ -142,12 +247,15 @@ public partial class UpdateViewModel : ObservableObject
 
             case UpdateCheckStatus.Skipped:
                 IsUpdateAvailable = false;
+                _currentUpdate = null;
                 IsSkipped = true;
                 IsBannerVisible = false;
                 LatestVersionText = string.Empty;
                 ReleaseNotes = string.Empty;
                 ReleaseUrl = string.Empty;
                 ReleaseSizeText = string.Empty;
+                ProgressValue = 0;
+                ProgressText = string.Empty;
                 Status = result.Message;
                 break;
 
@@ -201,20 +309,30 @@ public partial class UpdateViewModel : ObservableObject
             && ReleaseVersion.TryParse(update.Version, out var available)
             && skipped.CompareTo(available) == 0;
 
+        _currentUpdate = update;
         IsUpdateAvailable = true;
         LatestVersionText = update.Version;
+        ProgressValue = 0;
+        ProgressText = string.Empty;
         ReleaseUrl = update.ReleaseUrl;
         ReleaseSizeText = FormatSize(update.Size);
         ReleaseNotes = Truncate(update.Notes);
         IsBannerVisible = !IsSkipped;
         Status = message;
+        OnPropertyChanged(nameof(CanInstall));
+        OnPropertyChanged(nameof(CanSkip));
+        InstallCommand.NotifyCanExecuteChanged();
+        SkipVersionCommand.NotifyCanExecuteChanged();
     }
 
     private void ClearUpdate()
     {
         IsUpdateAvailable = false;
+        _currentUpdate = null;
         IsSkipped = false;
         IsBannerVisible = false;
+        ProgressValue = 0;
+        ProgressText = string.Empty;
         LatestVersionText = string.Empty;
         ReleaseNotes = string.Empty;
         ReleaseUrl = string.Empty;
@@ -258,7 +376,9 @@ public partial class UpdateViewModel : ObservableObject
         ClearSkippedCommand.NotifyCanExecuteChanged();
     }
 
-    private bool CanClearSkipped() => IsSkipped;
+    private bool CanClearSkipped() => IsSkipped && !IsInstalling;
+
+    private bool CanInstallVersion() => CanInstall;
 
     private bool CanSkipVersion() => CanSkip;
 
@@ -283,7 +403,9 @@ public partial class UpdateViewModel : ObservableObject
     partial void OnIsUpdateAvailableChanged(bool value)
     {
         SkipVersionCommand.NotifyCanExecuteChanged();
+        InstallCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanSkip));
+        OnPropertyChanged(nameof(CanInstall));
         OnPropertyChanged(nameof(BannerText));
     }
 
@@ -291,7 +413,18 @@ public partial class UpdateViewModel : ObservableObject
     {
         SkipVersionCommand.NotifyCanExecuteChanged();
         ClearSkippedCommand.NotifyCanExecuteChanged();
+        InstallCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanSkip));
+        OnPropertyChanged(nameof(CanInstall));
+    }
+
+    partial void OnIsInstallingChanged(bool value)
+    {
+        SkipVersionCommand.NotifyCanExecuteChanged();
+        ClearSkippedCommand.NotifyCanExecuteChanged();
+        InstallCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanSkip));
+        OnPropertyChanged(nameof(CanInstall));
     }
 
     partial void OnLatestVersionTextChanged(string value)

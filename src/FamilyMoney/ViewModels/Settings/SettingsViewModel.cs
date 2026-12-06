@@ -100,6 +100,7 @@ public partial class SettingsViewModel : ViewModelBase
         IAccountLocalSettingsStore accountLocalSettings,
         IUpdateService updateService,
         IUpdatePreferences updatePreferences,
+        IAppLifecycle appLifecycle,
         IQrScannerService? qrScanner = null,
         ILocalNetworkPermissionService? localNetworkPermission = null)
     {
@@ -110,7 +111,7 @@ public partial class SettingsViewModel : ViewModelBase
         _connectionTester = connectionTester;
         _qrScanner = qrScanner;
         _repository = repository;
-        Update = new UpdateViewModel(updateService, updatePreferences);
+        Update = new UpdateViewModel(updateService, updatePreferences, appLifecycle);
         PeerSync = new PeerSyncClientViewModel(
             configuration,
             repository,

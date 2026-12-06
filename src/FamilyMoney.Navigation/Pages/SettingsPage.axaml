@@ -212,6 +212,17 @@
                   Content="Проверить обновления"
                   Command="{Binding Settings.Update.CheckCommand}"
                   IsEnabled="{Binding !Settings.Update.IsChecking}" />
+          <Button Classes="Flat"
+                  Content="Скачать и установить"
+                  Command="{Binding Settings.Update.InstallCommand}"
+                  IsVisible="{Binding Settings.Update.CanInstall}" />
+          <ProgressBar Minimum="0"
+                       Maximum="100"
+                       Value="{Binding Settings.Update.ProgressValue}"
+                       IsVisible="{Binding Settings.Update.IsInstalling}" />
+          <TextBlock Classes="Caption"
+                     Text="{Binding Settings.Update.ProgressText}"
+                     IsVisible="{Binding Settings.Update.IsInstalling}" />
           <Button Classes="Flat Quiet"
                   Content="Открыть на GitHub"
                   Click="OnOpenReleaseClick"

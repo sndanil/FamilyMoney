@@ -122,6 +122,8 @@ public static class AppInit
         services.AddSingleton(sp => GitHubReleaseClient.Create(
             sp.GetService<ILogger<GitHubReleaseClient>>()));
         services.AddSingleton<IUpdateService, UpdateService>();
+        services.AddSingleton<IUpdateInstaller, NullUpdateInstaller>();
+        services.AddSingleton<IAppLifecycle, NullAppLifecycle>();
 
         services.AddTransient<IStateManager, StateManager>();
         services.AddTransient<PeriodViewModel>();

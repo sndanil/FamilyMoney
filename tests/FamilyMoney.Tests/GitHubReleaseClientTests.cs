@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
 using FamilyMoney.Updates;
 using Xunit;
 
@@ -75,5 +77,72 @@ public sealed class GitHubReleaseClientTests
 
         Assert.Equal(ReleaseFetchStatus.RateLimited, result.Status);
         Assert.NotNull(result.RateLimitReset);
+    }
+
+    [Fact]
+    public async Task DownloadFile_WritesAndVerifiesHash()
+    {
+        var payload = Encoding.UTF8.GetBytes("update package");
+        var expected = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
+        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(payload),
+        });
+        var client = new GitHubReleaseClient(new HttpClient(handler));
+        var root = Path.Combine(
+            Path.GetTempPath(),
+            "FamilyMoneyDownloadTests",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var path = Path.Combine(root, "package.zip");
+
+        try
+        {
+            var result = await client.DownloadFileAsync(
+                "https://example.test/app.zip",
+                path,
+                payload.Length,
+                expected);
+
+            Assert.Equal(DownloadStatus.Success, result.Status);
+            Assert.True(File.Exists(path));
+            Assert.Equal(payload, await File.ReadAllBytesAsync(path));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadFile_RejectsWrongHash()
+    {
+        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(Encoding.UTF8.GetBytes("update package")),
+        });
+        var client = new GitHubReleaseClient(new HttpClient(handler));
+        var root = Path.Combine(
+            Path.GetTempPath(),
+            "FamilyMoneyDownloadTests",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var path = Path.Combine(root, "package.zip");
+
+        try
+        {
+            var result = await client.DownloadFileAsync(
+                "https://example.test/app.zip",
+                path,
+                expectedSize: 14,
+                expectedSha256: new string('0', 64));
+
+            Assert.Equal(DownloadStatus.Failed, result.Status);
+            Assert.False(File.Exists(path));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 }

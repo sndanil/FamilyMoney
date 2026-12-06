@@ -1,10 +1,12 @@
 # Самообновление Windows и Android: проект
 
-Статус: **этапы 0–1 реализованы в рабочем дереве; этапы 2–4 не начаты**.
+Статус: **этапы 0–2 реализованы в рабочем дереве; этапы 3–4 не начаты**.
 Документ описывает механизм целиком: контракт релиза, общий код проверки,
 установку на Windows и Android, откат, безопасность и порядок внедрения.
-Связанные файлы: `.github/workflows/release.yml`, `packaging/update/manifest.py`,
-`src/FamilyMoney.Updates/`, `src/FamilyMoney/ViewModels/Settings/UpdateViewModel.cs`,
+Связанные файлы: `.github/workflows/release.yml`,
+`tools/FamilyMoney.ReleaseTool/`, `src/FamilyMoney.Updates/`,
+`src/FamilyMoney.Updater/`, `src/FamilyMoney.Desktop/Services/WindowsUpdateInstaller.cs`,
+`src/FamilyMoney/ViewModels/Settings/UpdateViewModel.cs`,
 `src/FamilyMoney.Android/FamilyMoney.Android.csproj`, `src/Desktop.Publish.props`,
 `src/FamilyMoney/AppInit.cs`, `README.md`.
 
@@ -248,16 +250,16 @@ source-generated `JsonSerializerContext`, чтобы trimming/AOT не выре�
 3. **Android**: если `ANDROID_KEYSTORE_BASE64` пуст на push в `main` — job
    падает, а не публикует неподписанный APK. На pull request неподписанная
    сборка допустима: она нужна только для проверки компиляции.
-4. **Windows**: в `build-windows` добавляется публикация updater-проекта и
-   копирование его файлов в `publish` до создания zip (этап 2). На этапе 0 zip
-   содержит только приложение; `update.json` для Windows уже генерируется, но
-   устанавливать его пока некому.
+4. **Windows**: в `build-windows` публикуется updater-проект, его exe
+   копируется в `publish` до создания zip. В zip есть `FamilyMoney.Desktop.exe`
+   и `FamilyMoney.Updater.exe`; release job это проверяет.
 5. **Проверка APK**: `aapt2 dump badging` (или `apkanalyzer`) сверяет
    `package`, `versionCode`, `versionName` с ожидаемыми; `apksigner verify
    --print-certs` подтверждает подпись. Ошибка → job падает.
-6. **Job `release`** скачивает артефакты, проверяет наличие файлов, считает
-   `sha256`/`size`, генерирует `update.json`, валидирует его (`jq -e`) и только
-   потом делает `gh release create`.
+6. **Job `release`** скачивает артефакты, проверяет наличие файлов, запускает
+   .NET-инструмент `tools/FamilyMoney.ReleaseTool`: он считает `sha256`/`size`,
+   генерирует `update.json` и независимо проверяет его по фактическим файлам.
+   Только после этого делается `gh release create`.
 7. Повторный запуск того же workflow run (re-run) видит существующий тег:
    ассеты перезаписываются, релиз не создаётся заново. Это аварийный путь;
    обычная новая сборка всегда получает новый `run` и новый тег.
@@ -285,47 +287,35 @@ test -f dist/FamilyMoney.Android.apk
 unzip -l dist/FamilyMoney.Desktop-win-x64.zip | grep -q 'FamilyMoney.Desktop.exe'
 unzip -l dist/FamilyMoney.Desktop-win-x64.zip | grep -q 'FamilyMoney.Updater.exe'
 
-win_sha=$(sha256sum dist/FamilyMoney.Desktop-win-x64.zip | cut -d' ' -f1)
-apk_sha=$(sha256sum dist/FamilyMoney.Android.apk | cut -d' ' -f1)
-win_size=$(stat -c%s dist/FamilyMoney.Desktop-win-x64.zip)
-apk_size=$(stat -c%s dist/FamilyMoney.Android.apk)
+dotnet run --project tools/FamilyMoney.ReleaseTool/FamilyMoney.ReleaseTool.csproj \
+  -c Release -- generate \
+  --version "$version" \
+  --tag "$tag" \
+  --version-code "$version_code" \
+  --windows dist/FamilyMoney.Desktop-win-x64.zip \
+  --android dist/FamilyMoney.Android.apk \
+  --linux dist/FamilyMoney.Desktop-linux-x64.tar.gz \
+  --output dist/update.json
 
-python3 - "$version" "$tag" "$version_code" "$win_sha" "$win_size" "$apk_sha" "$apk_size" <<'PY'
-import json, sys
-version, tag, code, wsha, wsize, asha, asize = sys.argv[1:]
-data = {
-  "schema": 1,
-  "channel": "stable",
-  "version": version,
-  "tag": tag,
-  "platforms": {
-    "windows-x64": {
-      "asset": "FamilyMoney.Desktop-win-x64.zip",
-      "size": int(wsize),
-      "sha256": wsha,
-      "entryPoint": "FamilyMoney.Desktop.exe",
-    },
-    "android": {
-      "asset": "FamilyMoney.Android.apk",
-      "size": int(asize),
-      "sha256": asha,
-      "versionCode": int(code),
-      "minSdk": 23,
-    },
-  },
-}
-json.dump(data, open("dist/update.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-PY
+dotnet run --project tools/FamilyMoney.ReleaseTool/FamilyMoney.ReleaseTool.csproj \
+  -c Release --no-build -- verify \
+  --manifest dist/update.json \
+  --version "$version" \
+  --tag "$tag" \
+  --version-code "$version_code" \
+  --windows dist/FamilyMoney.Desktop-win-x64.zip \
+  --android dist/FamilyMoney.Android.apk \
+  --linux dist/FamilyMoney.Desktop-linux-x64.tar.gz
 
-jq -e --arg version "$version" '.schema == 1 and .version == $version' dist/update.json
 gh release create "$tag" dist/* --title "$tag" --generate-notes
 ```
 
 Замечания:
 
-- `python3`/`jq` есть на `ubuntu-latest`; отдельный скрипт
-  `packaging/update/manifest.py` лучше вынести в репозиторий, чтобы его можно
-  было тестировать и переиспользовать локально.
+- В release job добавляется `actions/setup-dotnet@v5`; `FamilyMoney.ReleaseTool`
+  — обычный консольный проект .NET 10, без внешних утилит.
+  `ReleaseManifestBuilder` лежит в `FamilyMoney.Updates`, поэтому генерация и
+  проверка используют общий DTO и покрыты тестами.
 - `update.json` не кладётся в zip и не нужен приложению внутри поставки: он
   читается из релиза.
 - `gh release create` с `dist/*` захватит и `update.json`, и все платформенные
@@ -395,8 +385,8 @@ services.AddSingleton(sp => GitHubReleaseClient.Create(
 services.AddSingleton<IUpdateService, UpdateService>();
 ```
 
-`IUpdateInstaller` и платформенные установщики появятся на этапах 2–3; на
-этапе 1 `UpdateService` умеет только проверять и отдавать `UpdateInfo`.
+`IUpdateInstaller`: на Windows зарегистрирован `WindowsUpdateInstaller`, на
+Linux/Android — `NullUpdateInstaller`. Android-установщик появится на этапе 3.
 
 ### 5.3 Проверка обновлений
 
@@ -1117,7 +1107,7 @@ session.Commit(pending.IntentSender);
 
 ### 10.4 CI-проверки
 
-- `update.json` валиден (`jq`), хеши совпадают (`sha256sum -c`).
+- `update.json` валиден (проверка `FamilyMoney.ReleaseTool`), хеши совпадают с фактическими файлами.
 - В Windows-zip есть `FamilyMoney.Desktop.exe` и `FamilyMoney.Updater.exe`.
 - APK подписан, `apksigner verify` успешен, `aapt2 dump badging` совпадает с
   ожидаемыми `versionCode`/`versionName`.
@@ -1129,8 +1119,9 @@ session.Commit(pending.IntentSender);
 ### Этап 0. Контракт релиза и версионирование — реализован
 
 - Job `prepare`, новые теги `v0.<YYMMDD>.<run>`, `versionCode` от времени.
-- Генерация `update.json` (`packaging/update/manifest.py`), проверки ассетов,
-  обязательная подпись APK и сверка `versionCode`/`versionName` через `aapt2`.
+- Генерация `update.json` (`tools/FamilyMoney.ReleaseTool`, общий
+  `ReleaseManifestBuilder`), проверки ассетов, обязательная подпись APK и
+  сверка `versionCode`/`versionName` через `aapt2`.
 - `workflow_dispatch` с черновиком для теста, `concurrency` для серийности.
 - README: версия, состав релиза, `update.json`; обновление пока ручное.
 
@@ -1154,16 +1145,25 @@ APK подписан; старый APK не публикуется; повтор
 сети/лимите — понятный статус; dev-сборка не предлагает установку; тесты
 проходят.
 
-### Этап 2. Windows self-update
+### Этап 2. Windows self-update — реализован
 
-- `FamilyMoney.Updater`, `WindowsUpdateInstaller`, скачивание/распаковка,
-  swap, ack, откат, ручной режим.
-- Включение updater в zip, self-test в CI.
+- `FamilyMoney.Updater`: ожидание PID, swap каталогов, ack, откат, запись
+  `result.json` и лог.
+- `WindowsUpdateInstaller`: проверка прав, SHA-256 пакета, безопасная
+  распаковка рядом с установкой, запуск updater из `%TEMP%`.
+- Скачивание пакета с прогрессом, кэш в `updates/packages/<version>/`,
+  кнопка «Скачать и установить» в карточке настроек.
+- Updater включён в Windows-zip, release job проверяет его наличие.
+- `CanSelfUpdate` отключён для `Program Files`, временных каталогов, сетевых
+  дисков и при отсутствии updater-файла.
 
 **Приёмка:** установленная версия N обновляется до N+1 без участия
 пользователя, кроме подтверждения; данные целы; при искусственном падении
 новой версии происходит откат; путь с пробелами/кириллицей работает;
 `Program Files` уходит в ручной режим.
+На текущем этапе на тестовом приложении проверены успешный swap/ack/result
+и откат при отсутствии ack; полный end-to-end на реальном релизе требует
+следующего релиза.
 
 ### Этап 3. Android self-update
 
@@ -1201,10 +1201,9 @@ APK подписан; старый APK не публикуется; повтор
 
 ## Приложение A. Контракты C#
 
-Ниже целевой контракт этапов 2–3. На этапе 1 реализованы `BuildInfo`,
-`ReleaseVersion`, `UpdateManifest`, `GitHubReleaseClient`, `UpdateStateStore`,
-`UpdateService.CheckAsync` и `UpdateViewModel`; `DownloadAsync`/`InstallAsync`
-появятся вместе с установщиками.
+Ниже целевой контракт. На этапе 1 реализованы проверка и UI, на этапе 2 —
+скачивание и `IUpdateInstaller` для Windows; Android-установщик и его
+`DownloadManager` появятся на этапе 3.
 
 ```csharp
 namespace FamilyMoney.Updates;

@@ -284,6 +284,22 @@ jobs:
         -p:BuildVersion=${{ needs.prepare.outputs.version }}
         -p:BuildChannel=stable
 
+    - name: Publish updater
+      run: >
+        dotnet publish ./src/FamilyMoney.Updater/FamilyMoney.Updater.csproj
+        -c Release -r win-x64 -o publish/updater
+        -p:BuildVersion=${{ needs.prepare.outputs.version }}
+        -p:BuildChannel=stable
+
+    - name: Stage updater
+      run: |
+        $publishDir = "./src/FamilyMoney.Desktop/bin/Release/net10.0/win-x64/publish"
+        $updater = "./publish/updater/FamilyMoney.Updater.exe"
+        if (-not (Test-Path $updater)) {
+          throw "FamilyMoney.Updater.exe не собран"
+        }
+        Copy-Item $updater (Join-Path $publishDir "FamilyMoney.Updater.exe") -Force
+
     - name: Create archive
       run: |
         $publishDir = "./src/FamilyMoney.Desktop/bin/Release/net10.0/win-x64/publish"
@@ -306,6 +322,11 @@ jobs:
     steps:
     - name: Checkout
       uses: actions/checkout@v6
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: 10.0.x
 
     - name: Download artifacts
       uses: actions/download-artifact@v5
@@ -333,6 +354,9 @@ jobs:
           fi
         done
 
+        unzip -l dist/FamilyMoney.Desktop-win-x64.zip | grep -q 'FamilyMoney.Updater.exe' \
+          || { echo "::error::В Windows-zip нет FamilyMoney.Updater.exe"; exit 1; }
+
         for file in dist/*; do
           case "$(basename "$file")" in
             FamilyMoney.Desktop-win-x64.zip|FamilyMoney.Android.apk|FamilyMoney.Desktop-linux-x64.tar.gz)
@@ -346,7 +370,8 @@ jobs:
 
     - name: Generate update.json
       run: |
-        python3 packaging/update/manifest.py \
+        dotnet run --project tools/FamilyMoney.ReleaseTool/FamilyMoney.ReleaseTool.csproj -c Release -- \
+          generate \
           --version "${{ needs.prepare.outputs.version }}" \
           --tag "${{ needs.prepare.outputs.tag }}" \
           --version-code "${{ needs.prepare.outputs.version_code }}" \
@@ -357,12 +382,15 @@ jobs:
 
     - name: Validate update.json
       run: |
-        set -euo pipefail
-        python3 -m json.tool dist/update.json >/dev/null
-        jq -e --arg version "${{ needs.prepare.outputs.version }}" \
-          '.schema == 1 and .version == $version' dist/update.json
-        jq -e --arg tag "${{ needs.prepare.outputs.tag }}" \
-          '.tag == $tag' dist/update.json
+        dotnet run --project tools/FamilyMoney.ReleaseTool/FamilyMoney.ReleaseTool.csproj -c Release --no-build -- \
+          verify \
+          --manifest dist/update.json \
+          --version "${{ needs.prepare.outputs.version }}" \
+          --tag "${{ needs.prepare.outputs.tag }}" \
+          --version-code "${{ needs.prepare.outputs.version_code }}" \
+          --windows dist/FamilyMoney.Desktop-win-x64.zip \
+          --android dist/FamilyMoney.Android.apk \
+          --linux dist/FamilyMoney.Desktop-linux-x64.tar.gz
 
     - name: Publish GitHub Release
       env:

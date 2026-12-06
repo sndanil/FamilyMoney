@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -30,7 +31,19 @@ public interface IUpdateService
 {
     BuildInfo CurrentVersion { get; }
 
+    bool CanSelfUpdate { get; }
+
     Task<UpdateCheckResult> CheckAsync(bool userInitiated, CancellationToken ct = default);
+
+    Task<DownloadResult> DownloadAsync(
+        UpdateInfo update,
+        IProgress<UpdateProgress>? progress = null,
+        CancellationToken ct = default);
+
+    Task<InstallResult> InstallAsync(
+        UpdateInfo update,
+        string packagePath,
+        CancellationToken ct = default);
 }
 
 public sealed class UpdateService : IUpdateService
@@ -47,6 +60,7 @@ public sealed class UpdateService : IUpdateService
     private readonly UpdateOptions _options;
     private readonly ILogger<UpdateService> _logger;
     private readonly BuildInfo _current;
+    private readonly IUpdateInstaller? _installer;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public UpdateService(
@@ -55,7 +69,8 @@ public sealed class UpdateService : IUpdateService
         IUpdatePreferences preferences,
         UpdateOptions options,
         ILogger<UpdateService>? logger = null,
-        BuildInfo? current = null)
+        BuildInfo? current = null,
+        IUpdateInstaller? installer = null)
     {
         _client = client;
         _stateStore = stateStore;
@@ -63,9 +78,115 @@ public sealed class UpdateService : IUpdateService
         _options = options;
         _logger = logger ?? NullLogger<UpdateService>.Instance;
         _current = current ?? BuildInfo.Current;
+        _installer = installer;
     }
 
     public BuildInfo CurrentVersion => _current;
+
+    public bool CanSelfUpdate => _installer?.CanSelfUpdate == true;
+
+    public async Task<DownloadResult> DownloadAsync(
+        UpdateInfo update,
+        IProgress<UpdateProgress>? progress = null,
+        CancellationToken ct = default)
+    {
+        if (!update.HasManifest || string.IsNullOrWhiteSpace(update.Asset.Sha256))
+        {
+            return new DownloadResult(
+                DownloadStatus.Failed,
+                null,
+                "В релизе нет контрольной суммы файла.");
+        }
+
+        if (string.IsNullOrWhiteSpace(update.Asset.Asset)
+            || Path.GetFileName(update.Asset.Asset) != update.Asset.Asset)
+        {
+            return new DownloadResult(
+                DownloadStatus.Failed,
+                null,
+                "Некорректное имя файла обновления.");
+        }
+
+        var directory = Path.Combine(UpdatePaths.PackagesDirectory, update.Version);
+        var path = Path.Combine(directory, update.Asset.Asset);
+
+        if (File.Exists(path) && await IsPackageValidAsync(path, update, ct))
+        {
+            return new DownloadResult(DownloadStatus.Success, path, "Файл уже скачан.");
+        }
+
+        var result = await _client.DownloadFileAsync(
+            update.DownloadUrl,
+            path,
+            update.Asset.Size,
+            update.Asset.Sha256,
+            progress,
+            ct);
+
+        if (result.Status == DownloadStatus.Success)
+        {
+            _logger.LogInformation(
+                "Update package downloaded: {Version}, {Path}, {Size}",
+                update.Version,
+                result.Path,
+                update.Asset.Size);
+        }
+
+        return result;
+    }
+
+    public async Task<InstallResult> InstallAsync(
+        UpdateInfo update,
+        string packagePath,
+        CancellationToken ct = default)
+    {
+        if (_installer == null || !_installer.CanSelfUpdate)
+        {
+            return new InstallResult(
+                InstallStatus.Failed,
+                "Автоматическая установка на этой платформе пока не поддерживается.");
+        }
+
+        if (!update.HasManifest || string.IsNullOrWhiteSpace(update.Asset.Sha256))
+        {
+            return new InstallResult(
+                InstallStatus.Failed,
+                "В релизе нет контрольной суммы файла.");
+        }
+
+        if (!File.Exists(packagePath))
+        {
+            return new InstallResult(InstallStatus.Failed, "Файл обновления не найден.");
+        }
+
+        return await _installer.InstallAsync(update, packagePath, progress: null, ct);
+    }
+
+    private static async Task<bool> IsPackageValidAsync(
+        string path,
+        UpdateInfo update,
+        CancellationToken ct)
+    {
+        try
+        {
+            var file = new FileInfo(path);
+            if (update.Asset.Size > 0 && file.Length != update.Asset.Size)
+            {
+                return false;
+            }
+
+            await using var stream = file.OpenRead();
+            var hash = await SHA256.HashDataAsync(stream, ct);
+            return string.Equals(
+                Convert.ToHexString(hash),
+                update.Asset.Sha256,
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     public async Task<UpdateCheckResult> CheckAsync(
         bool userInitiated,
@@ -210,7 +331,8 @@ public sealed class UpdateService : IUpdateService
         {
             if (!manifest.Platforms.TryGetValue(_options.PlatformKey, out var platformAsset)
                 || platformAsset == null
-                || string.IsNullOrWhiteSpace(platformAsset.Asset))
+                || string.IsNullOrWhiteSpace(platformAsset.Asset)
+                || Path.GetFileName(platformAsset.Asset) != platformAsset.Asset)
             {
                 return UnsupportedPlatform(releaseVersion);
             }

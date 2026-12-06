@@ -218,7 +218,7 @@ bash packaging/linux/package.sh publish/linux-x64 FamilyMoney.Desktop-linux-x64.
 Android APK и публикует GitHub Release с тегом `v0.<YYMMDD>.<run>` (`run` — номер
 запуска workflow). В релизе лежат:
 
-- `FamilyMoney.Desktop-win-x64.zip` — Windows-сборка;
+- `FamilyMoney.Desktop-win-x64.zip` — Windows-сборка с `FamilyMoney.Updater.exe`;
 - `FamilyMoney.Desktop-linux-x64.tar.gz` — Linux-сборка;
 - `FamilyMoney.Android.apk` — подписанный APK;
 - `update.json` — манифест с версией, размерами и SHA-256 ассетов.
@@ -227,8 +227,11 @@ Android APK и публикует GitHub Release с тегом `v0.<YYMMDD>.<run
 вручную в настройках. Проверка работает в релизной сборке; локальная сборка из
 исходников имеет dev-версию и автоматически не проверяется. В карточке
 «Обновления» видны текущая и доступная версия, заметки релиза, размер файла и
-ссылка на GitHub; версию можно пропустить. Скачивание и установка пока не
-автоматизированы — новую версию нужно скачать из релиза. Как устроен механизм и что осталось: [docs/self-update.md](docs/self-update.md).
+ссылка на GitHub; версию можно пропустить. На Windows кнопка «Скачать и
+установить» скачивает zip, проверяет SHA-256, запускает updater, перезапускает
+приложение и при неудачном старте откатывается на предыдущую версию. Linux и
+Android пока обновляются вручную — там доступна проверка и ссылка на GitHub.
+Как устроен механизм и что осталось: [docs/self-update.md](docs/self-update.md).
 
 ### Linux
 

@@ -491,6 +491,10 @@
 															Margin="0 4 0 0"
 															IsVisible="{Binding Update.IsUpdateAvailable}">
 													<Button Classes="Primary"
+															Content="Скачать и установить"
+															Command="{Binding Update.InstallCommand}"
+															IsVisible="{Binding Update.CanInstall}" />
+													<Button Classes="Primary"
 															Content="Открыть на GitHub"
 															Click="OnOpenReleaseClick" />
 													<Button Classes="Outline"
@@ -502,6 +506,14 @@
 															Command="{Binding Update.ClearSkippedCommand}"
 															IsVisible="{Binding Update.IsSkipped}" />
 												</StackPanel>
+												<ProgressBar Minimum="0"
+															 Maximum="100"
+															 Value="{Binding Update.ProgressValue}"
+															 IsVisible="{Binding Update.IsInstalling}" />
+												<TextBlock Text="{Binding Update.ProgressText}"
+														   Classes="Secondary"
+														   FontSize="11"
+														   IsVisible="{Binding Update.IsInstalling}" />
 											</StackPanel>
 
 											<StackPanel Grid.Column="1"
