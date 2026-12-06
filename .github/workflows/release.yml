@@ -5,11 +5,63 @@ on:
     branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Опубликовать GitHub Release (иначе только собрать артефакты)"
+        type: boolean
+        default: false
+      draft:
+        description: "Создать черновик релиза (для проверки обновления)"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
 
+# Два push в main не должны собирать APK параллельно: versionCode считается от
+# времени запуска, и более поздний по времени запуск должен быть более новым.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      display_version: ${{ steps.version.outputs.display_version }}
+      version_code: ${{ steps.version.outputs.version_code }}
+
+    steps:
+    - name: Calculate version
+      id: version
+      run: |
+        set -euo pipefail
+        now="$(date -u +%s)"
+        build_date="$(date -u -d "@$now" +%y%m%d)"
+        display_version="0.$(date -u -d "@$now" +%y.%m.%d)"
+        version="0.${build_date}.${GITHUB_RUN_NUMBER}"
+        tag="v${version}"
+        version_code="$(( now - 1577836800 ))"
+
+        if [ "$version_code" -le 0 ] || [ "$version_code" -gt 2100000000 ]; then
+          echo "::error::versionCode $version_code вне допустимого диапазона"
+          exit 1
+        fi
+
+        {
+          echo "version=$version"
+          echo "tag=$tag"
+          echo "display_version=$display_version"
+          echo "version_code=$version_code"
+        } >> "$GITHUB_OUTPUT"
+
+        echo "Version: $version"
+        echo "Tag: $tag"
+        echo "versionCode: $version_code"
+
   test:
     runs-on: ubuntu-latest
 
@@ -35,6 +87,7 @@ jobs:
         if-no-files-found: ignore
 
   build-linux:
+    needs: prepare
     runs-on: ubuntu-latest
 
     steps:
@@ -53,6 +106,8 @@ jobs:
         dotnet publish ./src/FamilyMoney.Desktop/FamilyMoney.Desktop.csproj
         -c Release -r linux-x64 -o publish/linux-x64
         -p:SelfContained=true -p:PublishSelfContained=true
+        -p:BuildVersion=${{ needs.prepare.outputs.version }}
+        -p:BuildChannel=stable
 
     - name: Package
       run: bash packaging/linux/package.sh publish/linux-x64 FamilyMoney.Desktop-linux-x64.tar.gz
@@ -65,13 +120,17 @@ jobs:
         if-no-files-found: error
 
   build-android:
+    needs: prepare
     runs-on: ubuntu-latest
     env:
-      # Подпись: ключ и пароли лежат в секретах репозитория. Без ключа сборка
-      # получится неподписанной и установить её на телефон будет нельзя.
+      # Подпись: ключ и пароли лежат в секретах репозитория. Для релизной
+      # сборки они обязательны: неподписанный APK нельзя поставить поверх
+      # предыдущей версии. На pull request и на ручной сборке без публикации
+      # допустим неподписанный APK.
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_STORE_PASS: ${{ secrets.ANDROID_STORE_PASS }}
       ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+      REQUIRE_SIGNED: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'true') }}
 
     steps:
     - uses: actions/checkout@v6
@@ -103,12 +162,23 @@ jobs:
           -p:JavaSdkDirectory="$JAVA_HOME" \
           -p:AcceptAndroidSDKLicenses=true
 
-    - name: Restore signing key
+    - name: Validate signing secrets
+      if: env.REQUIRE_SIGNED == 'true'
       run: |
-        if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
-          echo "::warning::ANDROID_KEYSTORE_BASE64 не задан — APK будет без подписи"
-          exit 0
-        fi
+        missing=0
+        for name in ANDROID_KEYSTORE_BASE64 ANDROID_STORE_PASS ANDROID_KEY_PASS; do
+          if [ -z "${!name}" ]; then
+            echo "::error::$name не задан — релизный APK должен быть подписан"
+            missing=1
+          fi
+        done
+        exit "$missing"
+
+    - name: Restore signing key
+      if: env.ANDROID_KEYSTORE_BASE64 != ''
+      env:
+        ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      run: |
         if [ -z "$ANDROID_STORE_PASS" ] || [ -z "$ANDROID_KEY_PASS" ]; then
           echo "::error::Ключ подписи есть, а ANDROID_STORE_PASS или ANDROID_KEY_PASS пусты"
           exit 1
@@ -123,6 +193,10 @@ jobs:
         fi
         dotnet publish src/FamilyMoney.Android/FamilyMoney.Android.csproj \
           -c Release -f net10.0-android \
+          -p:ApplicationVersion="${{ needs.prepare.outputs.version_code }}" \
+          -p:ApplicationDisplayVersion="${{ needs.prepare.outputs.display_version }}" \
+          -p:BuildVersion="${{ needs.prepare.outputs.version }}" \
+          -p:BuildChannel=stable \
           -p:JavaSdkDirectory="$JAVA_HOME" "${args[@]}"
 
     - name: Collect APK
@@ -132,24 +206,57 @@ jobs:
         if [ -f "$publish_dir/com.familymoney.app-Signed.apk" ]; then
           cp "$publish_dir/com.familymoney.app-Signed.apk" dist/FamilyMoney.Android.apk
         else
-          echo "::warning::APK без подписи — для установки на телефон он не годится"
-          cp "$publish_dir/com.familymoney.app.apk" dist/FamilyMoney.Android-unsigned.apk
+          if [ "$REQUIRE_SIGNED" != "true" ]; then
+            echo "::warning::APK без подписи — допустимо для проверки сборки"
+            cp "$publish_dir/com.familymoney.app.apk" dist/FamilyMoney.Android-unsigned.apk
+          else
+            echo "::error::Подписанного APK нет — релиз собирать нельзя"
+            exit 1
+          fi
         fi
 
-    - name: Verify APK signature
+    - name: Verify APK
       run: |
+        set -euo pipefail
         apk=dist/FamilyMoney.Android.apk
         if [ ! -f "$apk" ]; then
-          echo "Подписанного APK нет — проверка пропущена"
-          exit 0
+          if [ "$REQUIRE_SIGNED" != "true" ]; then
+            apk=dist/FamilyMoney.Android-unsigned.apk
+          else
+            echo "::error::Подписанного APK нет"
+            exit 1
+          fi
         fi
+
         sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-        apksigner=$(ls "$sdk"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
-        if [ -z "$apksigner" ]; then
-          echo "::warning::apksigner не найден, подпись не проверена"
-          exit 0
+        aapt2=$(ls "$sdk"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1 || true)
+        if [ -z "$aapt2" ]; then
+          echo "::error::aapt2 не найден в Android SDK"
+          exit 1
         fi
-        "$apksigner" verify --print-certs "$apk"
+
+        badging=$("$aapt2" dump badging "$apk")
+        pkg=$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+        vc=$(printf '%s\n' "$badging" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")
+        vn=$(printf '%s\n' "$badging" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
+
+        expected_pkg=com.familymoney.app
+        expected_vc="${{ needs.prepare.outputs.version_code }}"
+        expected_vn="${{ needs.prepare.outputs.display_version }}"
+
+        echo "APK: package=$pkg versionCode=$vc versionName=$vn"
+        [ "$pkg" = "$expected_pkg" ] || { echo "::error::package $pkg != $expected_pkg"; exit 1; }
+        [ "$vc" = "$expected_vc" ] || { echo "::error::versionCode $vc != $expected_vc"; exit 1; }
+        [ "$vn" = "$expected_vn" ] || { echo "::error::versionName $vn != $expected_vn"; exit 1; }
+
+        if [ -f dist/FamilyMoney.Android.apk ]; then
+          apksigner=$(ls "$sdk"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)
+          if [ -z "$apksigner" ]; then
+            echo "::error::apksigner не найден в Android SDK"
+            exit 1
+          fi
+          "$apksigner" verify --print-certs dist/FamilyMoney.Android.apk
+        fi
 
     - name: Upload artifact
       uses: actions/upload-artifact@v5
@@ -159,6 +266,7 @@ jobs:
         if-no-files-found: error
 
   build-windows:
+    needs: prepare
     runs-on: windows-latest
 
     steps:
@@ -170,7 +278,11 @@ jobs:
         dotnet-version: 10.0.x
 
     - name: Publish
-      run: dotnet publish ./src/FamilyMoney.Desktop/FamilyMoney.Desktop.csproj -c Release -r win-x64
+      run: >
+        dotnet publish ./src/FamilyMoney.Desktop/FamilyMoney.Desktop.csproj
+        -c Release -r win-x64
+        -p:BuildVersion=${{ needs.prepare.outputs.version }}
+        -p:BuildChannel=stable
 
     - name: Create archive
       run: |
@@ -185,28 +297,90 @@ jobs:
         if-no-files-found: error
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [ test, build-linux, build-windows, build-android ]
+    if: >
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'true' && github.ref == 'refs/heads/main')
+    needs: [ prepare, test, build-linux, build-windows, build-android ]
     runs-on: ubuntu-latest
 
     steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+
     - name: Download artifacts
       uses: actions/download-artifact@v5
       with:
+        pattern: FamilyMoney.*
         path: dist
         merge-multiple: true
+
+    - name: Verify assets
+      run: |
+        set -euo pipefail
+        ls -l dist
+
+        # В релиз не должен попасть неподписанный APK, даже если он случайно
+        # оказался рядом с подписанным.
+        rm -f dist/FamilyMoney.Android-unsigned.apk
+
+        for asset in \
+          dist/FamilyMoney.Desktop-win-x64.zip \
+          dist/FamilyMoney.Android.apk \
+          dist/FamilyMoney.Desktop-linux-x64.tar.gz; do
+          if [ ! -f "$asset" ]; then
+            echo "::error::Нет обязательного ассета: $asset"
+            exit 1
+          fi
+        done
+
+        for file in dist/*; do
+          case "$(basename "$file")" in
+            FamilyMoney.Desktop-win-x64.zip|FamilyMoney.Android.apk|FamilyMoney.Desktop-linux-x64.tar.gz)
+              ;;
+            *)
+              echo "::error::Неожиданный файл в dist: $file"
+              exit 1
+              ;;
+          esac
+        done
+
+    - name: Generate update.json
+      run: |
+        python3 packaging/update/manifest.py \
+          --version "${{ needs.prepare.outputs.version }}" \
+          --tag "${{ needs.prepare.outputs.tag }}" \
+          --version-code "${{ needs.prepare.outputs.version_code }}" \
+          --windows dist/FamilyMoney.Desktop-win-x64.zip \
+          --android dist/FamilyMoney.Android.apk \
+          --linux dist/FamilyMoney.Desktop-linux-x64.tar.gz \
+          --output dist/update.json
+
+    - name: Validate update.json
+      run: |
+        set -euo pipefail
+        python3 -m json.tool dist/update.json >/dev/null
+        jq -e --arg version "${{ needs.prepare.outputs.version }}" \
+          '.schema == 1 and .version == $version' dist/update.json
+        jq -e --arg tag "${{ needs.prepare.outputs.tag }}" \
+          '.tag == $tag' dist/update.json
 
     - name: Publish GitHub Release
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        # В этом джобе нет checkout, поэтому gh не может определить репозиторий
-        # через git — задаём его явно.
+        # Задаём репозиторий явно, чтобы не зависеть от git remote.
         GH_REPO: ${{ github.repository }}
       run: |
-        version="v0.$(date +%y%m%d)"
-        if gh release view "$version" >/dev/null 2>&1; then
-          # Повторный запуск в тот же день: обновляем файлы, а не падаем.
-          gh release upload "$version" dist/* --clobber
+        set -euo pipefail
+        tag="${{ needs.prepare.outputs.tag }}"
+        draft_flag=""
+        if [ "${{ github.event_name }}" = "workflow_dispatch" ] && \
+           [ "${{ github.event.inputs.draft }}" = "true" ]; then
+          draft_flag="--draft"
+        fi
+
+        if gh release view "$tag" >/dev/null 2>&1; then
+          # Повторный запуск того же workflow run: обновляем файлы, а не падаем.
+          gh release upload "$tag" dist/* --clobber
         else
-          gh release create "$version" dist/* --title "$version" --generate-notes
+          gh release create "$tag" dist/* --title "$tag" --generate-notes $draft_flag
         fi

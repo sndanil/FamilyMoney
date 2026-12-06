@@ -198,7 +198,7 @@ dotnet run --project src/FamilyMoney.Desktop/FamilyMoney.Desktop.csproj
 # Навигационный desktop
 dotnet run --project src/FamilyMoney.Navigation.Desktop/FamilyMoney.Navigation.Desktop.csproj
 
-# Android APK (нужен Android SDK и JDK 17)
+# Android APK (нужен Android SDK и JDK 21)
 dotnet publish src/FamilyMoney.Android/FamilyMoney.Android.csproj -c Release -f net10.0-android
 ```
 
@@ -211,6 +211,22 @@ bash packaging/linux/package.sh publish/linux-x64 FamilyMoney.Desktop-linux-x64.
 ```
 
 Настройки и база данных по умолчанию сохраняются в `%LOCALAPPDATA%\FamilyMoney\` на Windows и в `~/.local/share/FamilyMoney/` на Linux; на Linux сам файл настроек лежит отдельно — `~/.config/FamilyMoney/appsettings.json` (по XDG).
+
+### Релизы
+
+Каждый push в `main` после успешных тестов собирает Windows-zip, Linux-архив и
+Android APK и публикует GitHub Release с тегом `v0.<YYMMDD>.<run>` (`run` — номер
+запуска workflow). В релизе лежат:
+
+- `FamilyMoney.Desktop-win-x64.zip` — Windows-сборка;
+- `FamilyMoney.Desktop-linux-x64.tar.gz` — Linux-сборка;
+- `FamilyMoney.Android.apk` — подписанный APK;
+- `update.json` — манифест с версией, размерами и SHA-256 ассетов. Он нужен
+  будущему механизму самообновления; сейчас приложение обновляется вручную.
+
+Механизм самообновления спроектирован в [docs/self-update.md](docs/self-update.md)
+и внедряется поэтапно. Пока автоматической установки обновлений нет: новую
+версию нужно скачать из релиза.
 
 ### Linux
 
@@ -246,7 +262,7 @@ chmod +x FamilyMoney.Desktop
 
 Требования: Android 6.0+ (minSdk 23), архитектуры `arm64-v8a` и `x86_64` — на 32-битных устройствах приложение не запустится.
 
-Обновления ставятся поверх предыдущей версии: `versionCode` считается от даты сборки, данные сохраняются. Автообновления у APK нет — новую версию нужно скачать из релиза. Подпись делается тем же ключом, что и локальные сборки; при смене ключа приложение придётся переустанавливать с потерей локальных данных.
+Обновления ставятся поверх предыдущей версии: `versionCode` растёт от сборки к сборке (секунды с 2020-01-01 UTC), данные сохраняются. Автообновления у APK пока нет — новую версию нужно скачать из релиза; механизм спроектирован в [docs/self-update.md](docs/self-update.md). Подпись делается тем же ключом, что и локальные сборки; при смене ключа приложение придётся переустанавливать с потерей локальных данных.
 
 Для локальной сборки подписанного APK скопируйте `FamilyMoney.Android.Signing.props.example` в `FamilyMoney.Android.Signing.props`, впишите пароли и положите `fm.keystore` рядом с проектом (оба файла в `.gitignore`).
 

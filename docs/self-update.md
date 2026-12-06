@@ -1,10 +1,11 @@
 # Самообновление Windows и Android: проект
 
-Статус: **проект, не реализовано**. Документ описывает механизм целиком:
-контракт релиза, общий код проверки, установку на Windows и Android, откат,
-безопасность и порядок внедрения. Связанные файлы: `.github/workflows/release.yml`,
-`src/FamilyMoney.Android/FamilyMoney.Android.csproj`, `src/Desktop.Publish.props`,
-`src/FamilyMoney/AppInit.cs`, `README.md`.
+Статус: **этап 0 (контракт релиза) реализован в рабочем дереве; этапы 1–4
+не начаты**. Документ описывает механизм целиком: контракт релиза, общий код
+проверки, установку на Windows и Android, откат, безопасность и порядок
+внедрения. Связанные файлы: `.github/workflows/release.yml`,
+`packaging/update/manifest.py`, `src/FamilyMoney.Android/FamilyMoney.Android.csproj`,
+`src/Desktop.Publish.props`, `src/FamilyMoney/AppInit.cs`, `README.md`.
 
 ## 1. Цель и границы
 
@@ -57,12 +58,12 @@
 
 | Место | Сейчас | Следствие для обновлений |
 |---|---|---|
-| `.github/workflows/release.yml` | На push в `main` создаётся релиз `v0.$(date +%y%m%d)`, повторный запуск в тот же день перезаписывает файлы через `gh release upload --clobber` | Один тег в сутки; перезапись меняет содержимое под тем же номером, клиент не отличит новую сборку от старой |
-| `src/FamilyMoney.Android/FamilyMoney.Android.csproj` | `ApplicationVersion` = `yyMMdd`, `ApplicationDisplayVersion` = `yy.MM.dd` | `versionCode` растёт раз в сутки; локальная сборка и CI в один день могут совпасть |
-| Android-манифест | Нет `REQUEST_INSTALL_PACKAGES` | Приложение не может запустить установку APK |
+| `.github/workflows/release.yml` | После этапа 0: job `prepare`, тег `v0.<YYMMDD>.<run>`, `update.json`, обязательная подпись APK. До этапа 0 был один тег в сутки и `--clobber` | Новая сборка всегда получает новый номер; манифест и хеши публикуются вместе с релизом |
+| `src/FamilyMoney.Android/FamilyMoney.Android.csproj` | После этапа 0: `ApplicationVersion` = секунды с 2020-01-01 UTC, `ApplicationDisplayVersion` = `0.yy.MM.dd` | `versionCode` растёт и у локальных сборок, и в CI; старый `yyMMdd` остаётся меньше нового |
+| Android-манифест | Нет `REQUEST_INSTALL_PACKAGES` | Приложение не может запустить установку APK (этап 3) |
 | `src/Desktop.Publish.props` | Release: `PublishSingleFile=true`, `SelfContained=false`, ReadyToRun | В поставке один exe плюс нативные библиотеки; заменять нужно весь каталог, а не только exe |
-| Windows-релиз | Только `FamilyMoney.Desktop-win-x64.zip` | Нет установщика, нет updater-процесса, нет проверки целостности |
-| Android-релиз | `FamilyMoney.Android.apk`; при отсутствии ключа публикуется `-unsigned.apk` | Неподписанный APK бесполезен для обновления; релиз должен падать, а не предупреждать |
+| Windows-релиз | Только `FamilyMoney.Desktop-win-x64.zip` | Нет установщика, нет updater-процесса, нет проверки целостности (этап 2) |
+| Android-релиз | `FamilyMoney.Android.apk`; после этапа 0 неподписанный APK в релиз не попадает | Релиз падает без ключа; подпись обязательна |
 | `README.md` | «Автообновления у APK нет» | После внедрения раздел нужно обновить |
 
 Дополнительно: в релизе уже есть `FamilyMoney.Desktop-linux-x64.tar.gz`, но
@@ -247,8 +248,9 @@ source-generated `JsonSerializerContext`, чтобы trimming/AOT не выре�
    падает, а не публикует неподписанный APK. На pull request неподписанная
    сборка допустима: она нужна только для проверки компиляции.
 4. **Windows**: в `build-windows` добавляется публикация updater-проекта и
-   копирование его файлов в `publish` до создания zip. В zip обязаны быть
-   `FamilyMoney.Desktop.exe` и `FamilyMoney.Updater.exe`.
+   копирование его файлов в `publish` до создания zip (этап 2). На этапе 0 zip
+   содержит только приложение; `update.json` для Windows уже генерируется, но
+   устанавливать его пока некому.
 5. **Проверка APK**: `aapt2 dump badging` (или `apkanalyzer`) сверяет
    `package`, `versionCode`, `versionName` с ожидаемыми; `apksigner verify
    --print-certs` подтверждает подпись. Ошибка → job падает.
@@ -266,9 +268,9 @@ source-generated `JsonSerializerContext`, чтобы trimming/AOT не выре�
    `concurrency: { group: release-${{ github.ref }}, cancel-in-progress: false }`.
    Без этого два параллельных push в `main` могут собрать APK с `versionCode`,
    который меньше уже опубликованного: Android откажется ставить «новую»
-   версию. Дополнительно release job сравнивает свой `versionCode` с
-   `versionCode` из `update.json` предыдущего релиза и падает, если он не
-   больше. Это дешёвая страховка от гонок и от ручных перезапусков.
+   версию. На этапе 0 этого достаточно; дополнительно можно сравнивать
+   `versionCode` с предыдущим релизом и падать при регрессе, но это уже
+   страховка от ручных перезапусков.
 
 Фрагмент для release job:
 
@@ -1133,15 +1135,17 @@ session.Commit(pending.IntentSender);
 
 ## 11. План внедрения
 
-### Этап 0. Контракт релиза (без изменений в приложении)
+### Этап 0. Контракт релиза и версионирование — реализован
 
-- Job `prepare`, новые теги, `versionCode`.
-- Генерация `update.json`, проверки ассетов, обязательная подпись APK.
-- `workflow_dispatch` с черновиком для теста.
-- Обновить README: как ставится первый релиз с updater.
+- Job `prepare`, новые теги `v0.<YYMMDD>.<run>`, `versionCode` от времени.
+- Генерация `update.json` (`packaging/update/manifest.py`), проверки ассетов,
+  обязательная подпись APK и сверка `versionCode`/`versionName` через `aapt2`.
+- `workflow_dispatch` с черновиком для теста, `concurrency` для серийности.
+- README: версия, состав релиза, `update.json`; обновление пока ручное.
 
 **Приёмка:** push в `main` даёт релиз с `update.json`; хеши и размеры совпадают;
 APK подписан; старый APK не публикуется; повторный запуск не ломает релиз.
+Первый релиз с updater-процессом появится на этапе 2 и ставится вручную.
 
 ### Этап 1. Общая проверка и UI без установки
 

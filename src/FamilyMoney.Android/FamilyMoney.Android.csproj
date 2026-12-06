@@ -9,12 +9,13 @@
     <LangVersion>preview</LangVersion>
     <ApplicationId>com.familymoney.app</ApplicationId>
     <!-- versionCode должен расти от сборки к сборке, иначе Android не поставит APK
-         поверх предыдущего. Берём дату: одинаково для локальных сборок и CI.
+         поверх предыдущего. Берём секунды с 2020-01-01 UTC: значение растёт и у
+         локальных сборок, и в CI, а старое значение yyMMdd (261122) меньше него.
          Любое значение можно переопределить через -p:ApplicationVersion=... -->
-    <ApplicationVersion Condition="'$(ApplicationVersion)' == ''">$([System.DateTime]::UtcNow.ToString("yyMMdd"))</ApplicationVersion>
+    <ApplicationVersion Condition="'$(ApplicationVersion)' == ''">$([MSBuild]::Subtract($([System.DateTimeOffset]::UtcNow.ToUnixTimeSeconds()), 1577836800))</ApplicationVersion>
     <!-- Отображаемая версия уходит ещё и в AssemblyVersion, где каждый компонент
-         не больше 65534, поэтому формат yy.MM.dd, а не 0.yyMMdd. -->
-    <ApplicationDisplayVersion Condition="'$(ApplicationDisplayVersion)' == ''">$([System.DateTime]::UtcNow.ToString("yy.MM.dd"))</ApplicationDisplayVersion>
+         не больше 65534, поэтому формат 0.yy.MM.dd, а не 0.yyMMdd.run. -->
+    <ApplicationDisplayVersion Condition="'$(ApplicationDisplayVersion)' == ''">0.$([System.DateTime]::UtcNow.ToString("yy.MM.dd"))</ApplicationDisplayVersion>
 	<AndroidPackageFormat>apk</AndroidPackageFormat>
 	<AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
 	<AndroidCreatePackagePerAbi>False</AndroidCreatePackagePerAbi>
