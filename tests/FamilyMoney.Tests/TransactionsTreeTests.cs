@@ -421,6 +421,36 @@ public sealed class TransactionsTreeTests : IDisposable
         WeakReferenceMessenger.Default.UnregisterAll(viewModel);
     }
 
+    [Fact]
+    public async Task DayTotals_CountTransfersAsExpenseOrIncomeOfSelectedAccount()
+    {
+        var (repository, configuration) = CreateRepository();
+        var cash = TestData.Account(Guid.NewGuid(), "Наличные");
+        var card = TestData.Account(Guid.NewGuid(), "Карта");
+        repository.UpdateAccount(cash);
+        repository.UpdateAccount(card);
+
+        var today = DateTime.Today;
+        repository.UpdateTransaction(TestData.Income(cash.Id, today, 1000m));
+        repository.UpdateTransaction(TestData.Expense(cash.Id, today, 100m));
+        // Ушло с наличных — это расход дня.
+        repository.UpdateTransaction(TestData.Transfer(cash.Id, card.Id, 400m, 400m, today));
+        // Пришло на наличные — это приход дня.
+        repository.UpdateTransaction(TestData.Transfer(card.Id, cash.Id, 50m, 50m, today));
+
+        var state = new MainState([], cash.Id, today, today);
+        var viewModel = new TransactionsViewModel(repository, new FakeStateManager(state), configuration);
+        await viewModel.RefreshAsync(state);
+
+        var day = Assert.Single(viewModel.TransactionsDyDates);
+        Assert.Equal(1050m, day.DebetSum);
+        Assert.Equal(500m, day.CreditSum);
+        Assert.Equal(550m, day.Sum);
+        Assert.Equal(day.DebetSum - day.CreditSum, day.Sum);
+
+        WeakReferenceMessenger.Default.UnregisterAll(viewModel);
+    }
+
     private static CreditTransaction CreateCreditTransaction(Guid categoryId, Guid subCategoryId)
     {
         return new CreditTransaction

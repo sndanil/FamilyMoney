@@ -1277,9 +1277,21 @@ public partial class TransactionsViewModel : ViewModelBase
                 transactionView = FillTransactions<TransferCategoryViewModel, TransferSubCategoryViewModel>(
                     transfer, transaction, selected, openedNodes,
                     (t, g) => g is TransactionRowViewModel && transaction is TransferTransaction transfer && transfer.ToAccountId == state.SelectedAccountId);
-                lastDateGroup.Sum += state.SelectedAccountId.HasValue
-                    ? (state.SelectedAccountId == transferTransaction.AccountId ? -transferTransaction.Sum : transferTransaction.ToSum)
-                    : 0;
+
+                // Перевод перекладывает деньги внутри семьи, поэтому без выбранного счёта
+                // он не меняет ни приход, ни расход. С выбранным счётом он попадает в ту
+                // графу, куда двигает баланс: ушло — расход, пришло — приход. Иначе
+                // «Приход − Расход» не сходится с итогом дня.
+                if (state.SelectedAccountId == transferTransaction.AccountId)
+                {
+                    lastDateGroup.Sum -= transferTransaction.Sum;
+                    lastDateGroup.CreditSum += transferTransaction.Sum;
+                }
+                else if (state.SelectedAccountId.HasValue)
+                {
+                    lastDateGroup.Sum += transferTransaction.ToSum;
+                    lastDateGroup.DebetSum += transferTransaction.ToSum;
+                }
             }
 
             if (transactionView != null && lastDateGroup != null)
