@@ -1,12 +1,12 @@
 # Самообновление Windows и Android: проект
 
-Статус: **этапы 0–2 реализованы в рабочем дереве; этапы 3–4 не начаты**.
+Статус: **этапы 0–3 реализованы в рабочем дереве; этап 4 не начат**.
 Документ описывает механизм целиком: контракт релиза, общий код проверки,
 установку на Windows и Android, откат, безопасность и порядок внедрения.
 Связанные файлы: `.github/workflows/release.yml`,
 `tools/FamilyMoney.ReleaseTool/`, `src/FamilyMoney.Updates/`,
 `src/FamilyMoney.Updater/`, `src/FamilyMoney.Desktop/Services/WindowsUpdateInstaller.cs`,
-`src/FamilyMoney/ViewModels/Settings/UpdateViewModel.cs`,
+`src/FamilyMoney.Android/Services/`, `src/FamilyMoney/ViewModels/Settings/UpdateViewModel.cs`,
 `src/FamilyMoney.Android/FamilyMoney.Android.csproj`, `src/Desktop.Publish.props`,
 `src/FamilyMoney/AppInit.cs`, `README.md`.
 
@@ -63,11 +63,11 @@
 |---|---|---|
 | `.github/workflows/release.yml` | После этапа 0: job `prepare`, тег `v0.<YYMMDD>.<run>`, `update.json`, обязательная подпись APK. До этапа 0 был один тег в сутки и `--clobber` | Новая сборка всегда получает новый номер; манифест и хеши публикуются вместе с релизом |
 | `src/FamilyMoney.Android/FamilyMoney.Android.csproj` | После этапа 0: `ApplicationVersion` = секунды с 2020-01-01 UTC, `ApplicationDisplayVersion` = `0.yy.MM.dd` | `versionCode` растёт и у локальных сборок, и в CI; старый `yyMMdd` остаётся меньше нового |
-| Android-манифест | Нет `REQUEST_INSTALL_PACKAGES` | Приложение не может запустить установку APK (этап 3) |
+| Android-манифест | Есть `REQUEST_INSTALL_PACKAGES`, receiver результата установки | Приложение может открыть системный установщик APK |
 | `src/Desktop.Publish.props` | Release: `PublishSingleFile=true`, `SelfContained=false`, ReadyToRun | В поставке один exe плюс нативные библиотеки; заменять нужно весь каталог, а не только exe |
-| Windows-релиз | Только `FamilyMoney.Desktop-win-x64.zip` | Нет установщика, нет updater-процесса, нет проверки целостности (этап 2) |
-| Android-релиз | `FamilyMoney.Android.apk`; после этапа 0 неподписанный APK в релиз не попадает | Релиз падает без ключа; подпись обязательна |
-| `README.md` | «Автообновления у APK нет» | После внедрения раздел нужно обновить |
+| Windows-релиз | `FamilyMoney.Desktop-win-x64.zip` содержит `FamilyMoney.Updater.exe` | Windows умеет скачивать и ставить обновление |
+| Android-релиз | `FamilyMoney.Android.apk`; неподписанный APK в релиз не попадает | Релиз падает без ключа; подпись обязательна |
+| `README.md` | Раздел «Обновления» описывает проверку и установку | Документация обновлена |
 
 Дополнительно: в релизе уже есть `FamilyMoney.Desktop-linux-x64.tar.gz`, но
 Linux в первую версию не входит. Общий код проверки стоит писать так, чтобы
@@ -84,7 +84,7 @@ Linux можно было добавить позже без переделки.
 | Манифест | `update.json` — маленький JSON с версией, именами ассетов, размерами и SHA-256 |
 | Проверка на клиенте | При старте (не чаще раза в 12 ч) и вручную; фоновая проверка не блокирует UI |
 | Windows | Отдельный `FamilyMoney.Updater.exe`: ждёт выхода приложения, меняет каталоги местами, перезапускает, при неудаче откатывает |
-| Android | `DownloadManager` → проверка SHA-256/подписи/`versionCode` → `PackageInstaller` → системное подтверждение |
+| Android | общий `HttpClient` с прогрессом → проверка SHA-256/подписи/`versionCode` → `PackageInstaller` → системное подтверждение |
 | Подпись | Android: обязательная подпись APK + сверка с установленной. Windows: SHA-256; Authenticode и подпись манифеста — опционально |
 | Данные | Обновление не касается каталога данных; перед установкой — обычный бэкап базы |
 
@@ -341,7 +341,7 @@ gh release create "$tag" dist/* --title "$tag" --generate-notes
 ┌───────────────▼──────────────┐  ┌─────────────▼────────────────────┐
 │ FamilyMoney.Desktop          │  │ FamilyMoney.Android              │
 │  WindowsUpdateInstaller      │  │  AndroidUpdateInstaller          │
-│  UpdateWindow / баннер       │  │  DownloadManager + PackageInstaller│
+│  UpdateWindow / баннер       │  │  HttpClient + PackageInstaller    │
 │  SettingsView                │  │  SettingsPage / диалог            │
 └───────────────┬──────────────┘  └───────────────────────────────────┘
                 │
@@ -559,7 +559,7 @@ public sealed class RootConfiguration
 - После скачивания — объяснение, зачем нужно разрешение «Установка неизвестных
   приложений», и кнопка «Разрешить». Если разрешение уже есть — сразу
   системный установщик.
-- Прогресс — в приложении и в шторке (`DownloadManager`).
+- Прогресс — в приложении; системный установщик показывает своё окно.
 - После успешной установки — «Что нового» один раз на версию.
 
 Тексты — русские, как весь интерфейс. Ошибки формулируются действием:
@@ -822,38 +822,20 @@ updater-кода, поэтому первый релиз с механизмом
 
 ### 7.2 Скачивание
 
-Используем системный `DownloadManager`:
+В текущей реализации Android использует общий `UpdateService.DownloadAsync`:
 
-- `Request.SetTitle("Обновление FamilyMoney")`,
-  `SetDescription("Версия 0.261122.42")`,
-  `SetMimeType("application/vnd.android.package-archive")`,
-  `SetDestinationInExternalFilesDir(context, Environment.DirectoryDownloads,
-  "updates/FamilyMoney-0.261122.42.apk")`,
-  `SetAllowedOverMetered(!wifiOnly)`, `SetAllowedOverRoaming(false)`,
-  `SetNotificationVisibility(VisibleNotify)`.
-- `DownloadManager` переживает сворачивание приложения, показывает прогресс в
-  шторке, умеет докачивать после обрыва. На Android 13+ без разрешения
-  `POST_NOTIFICATIONS` уведомление может быть скрыто, но загрузка и прогресс в
-  самом приложении продолжают работать.
-- ID загрузки и версия сохраняются в `state.json`. При следующем запуске
-  приложение проверяет статус по ID: `SUCCESSFUL` → проверка и установка;
-  `FAILED`/`PAUSED` → предложить повторить; `RUNNING` → показать прогресс.
-- Пока приложение открыто, прогресс для UI читается через
-  `DownloadManager.Query(id)` раз в 500 мс.
-- Завершение ловим динамическим receiver `DownloadManager.ActionDownloadComplete`
-  (на Android 13+ регистрировать с `ReceiverFlags.NotExported`), а статус по ID
-  проверяем и при следующем запуске — broadcast может не дойти, если процесс
-  был убит.
-- Если `DownloadManager` недоступен/отключён — fallback на `HttpClient` с
-  докачкой и записью в `FilesDir/updates`.
-- Wi-Fi only: если активная сеть metered, показываем вопрос «Скачать через
-  мобильную сеть?»; по умолчанию ждём Wi-Fi.
-- Отмена — `DownloadManager.Remove(id)` и удаление частичного файла; после
-  отмены состояние сбрасывается, повторная попытка начинает заново.
-- Свободное место: `2 * size + 50 МБ`; проверка через `StatFs`.
+- `GitHubReleaseClient.DownloadFileAsync` качает APK потоком в
+  `UpdatePaths.PackagesDirectory/<version>/FamilyMoney.Android.apk`;
+- прогресс и отмена идут через `IProgress<UpdateProgress>` и
+  `CancellationToken`;
+- после загрузки проверяются `size` и SHA-256, файл переименовывается из
+  `.part` только после успешной проверки;
+- «только по Wi-Fi» и фоновая докачка через `DownloadManager` — возможное
+  улучшение, в текущем этапе не внедрены: загрузка идёт, пока приложение
+  открыто, с прогрессом в карточке «Обновления».
 
-После скачивания файл лежит по известному пути (мы сами задали destination),
-поэтому `FileProvider` не нужен: `PackageInstaller` читает его потоком.
+APK лежит в приватном каталоге приложения, `FileProvider` не нужен:
+`PackageInstaller` читает его потоком.
 
 ### 7.3 Проверка APK
 
@@ -977,7 +959,7 @@ session.Commit(pending.IntentSender);
 | Разрешение на установку не выдано | объяснение + настройки; после возврата продолжить |
 | Пользователь отменил системный диалог | статус «Установка отменена», файл можно удалить/оставить |
 | Нет места | ошибка до скачивания; удалить частичный файл |
-| Скачивание прервалось | `DownloadManager` докачает; при повторном запуске — проверка статуса |
+| Скачивание прервалось | удалить `.part` и повторить; при повторном запуске — проверить кэш |
 | Хеш не сошёлся | удалить файл, «Файл повреждён, повторите» |
 | Подпись не совпала | «Обновление подписано другим ключом»; не устанавливать |
 | `versionCode` не больше текущего | «Версия на GitHub не новее установленной» |
@@ -1165,15 +1147,23 @@ APK подписан; старый APK не публикуется; повтор
 и откат при отсутствии ack; полный end-to-end на реальном релизе требует
 следующего релиза.
 
-### Этап 3. Android self-update
+### Этап 3. Android self-update — реализован
 
-- `REQUEST_INSTALL_PACKAGES`, `DownloadManager`, проверка APK,
-  `PackageInstaller`, receiver, экран разрешения.
-- «Что нового» после установки, очистка старых файлов.
+- `REQUEST_INSTALL_PACKAGES`, `AndroidUpdateInstaller`,
+  `PackageInstaller`, receiver результата, экран разрешения «неизвестные
+  источники».
+- Скачивание идёт общим `HttpClient` с прогрессом (общий `UpdateService`);
+  `DownloadManager` остаётся возможным улучшением для фоновой загрузки.
+- Проверка APK: `applicationId`, `versionCode`/манифест, `minSdk` и подпись
+  относительно установленного приложения.
+- После успеха/отмены пишется `UpdateResultStore`; следующий запуск показывает
+  статус в карточке «Обновления».
 
 **Приёмка:** установленная версия N обновляется до N+1 через системный
 установщик; данные целы; чужой ключ/старый `versionCode`/битый файл
 отклоняются; после возврата из настроек установка продолжается.
+Полный end-to-end на реальном устройстве требует следующего релиза и
+подключённого телефона.
 
 ### Этап 4. Усиление (по желанию)
 
@@ -1202,8 +1192,8 @@ APK подписан; старый APK не публикуется; повтор
 ## Приложение A. Контракты C#
 
 Ниже целевой контракт. На этапе 1 реализованы проверка и UI, на этапе 2 —
-скачивание и `IUpdateInstaller` для Windows; Android-установщик и его
-`DownloadManager` появятся на этапе 3.
+скачивание и `IUpdateInstaller` для Windows, на этапе 3 — Android-установщик
+с проверкой APK, разрешением «неизвестные источники» и `PackageInstaller`.
 
 ```csharp
 namespace FamilyMoney.Updates;
