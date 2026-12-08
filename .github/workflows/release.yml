@@ -108,6 +108,7 @@ jobs:
         -p:SelfContained=true -p:PublishSelfContained=true
         -p:BuildVersion=${{ needs.prepare.outputs.version }}
         -p:BuildChannel=stable
+        -p:ManifestPublicKey=${{ secrets.UPDATE_MANIFEST_PUBLIC_KEY }}
 
     - name: Package
       run: bash packaging/linux/package.sh publish/linux-x64 FamilyMoney.Desktop-linux-x64.tar.gz
@@ -197,6 +198,7 @@ jobs:
           -p:ApplicationDisplayVersion="${{ needs.prepare.outputs.display_version }}" \
           -p:BuildVersion="${{ needs.prepare.outputs.version }}" \
           -p:BuildChannel=stable \
+          -p:ManifestPublicKey="${{ secrets.UPDATE_MANIFEST_PUBLIC_KEY }}" \
           -p:JavaSdkDirectory="$JAVA_HOME" "${args[@]}"
 
     - name: Collect APK
@@ -283,6 +285,7 @@ jobs:
         -c Release -r win-x64
         -p:BuildVersion=${{ needs.prepare.outputs.version }}
         -p:BuildChannel=stable
+        -p:ManifestPublicKey=${{ secrets.UPDATE_MANIFEST_PUBLIC_KEY }}
 
     - name: Publish updater
       run: >
@@ -327,6 +330,21 @@ jobs:
       uses: actions/setup-dotnet@v5
       with:
         dotnet-version: 10.0.x
+
+    - name: Validate signing secrets
+      env:
+        UPDATE_MANIFEST_PRIVATE_KEY: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY }}
+        UPDATE_MANIFEST_PUBLIC_KEY: ${{ secrets.UPDATE_MANIFEST_PUBLIC_KEY }}
+      run: |
+        set -euo pipefail
+        if [ -z "$UPDATE_MANIFEST_PRIVATE_KEY" ]; then
+          echo "::error::UPDATE_MANIFEST_PRIVATE_KEY не задан — update.json будет без подписи"
+          exit 1
+        fi
+        if [ -z "$UPDATE_MANIFEST_PUBLIC_KEY" ]; then
+          echo "::error::UPDATE_MANIFEST_PUBLIC_KEY не задан — сборки не смогут проверить подпись"
+          exit 1
+        fi
 
     - name: Download artifacts
       uses: actions/download-artifact@v5
@@ -380,6 +398,16 @@ jobs:
           --linux dist/FamilyMoney.Desktop-linux-x64.tar.gz \
           --output dist/update.json
 
+    - name: Sign update.json
+      env:
+        UPDATE_MANIFEST_PRIVATE_KEY: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY }}
+      run: |
+        dotnet run --project tools/FamilyMoney.ReleaseTool/FamilyMoney.ReleaseTool.csproj -c Release --no-build -- \
+          sign \
+          --manifest dist/update.json \
+          --key "$UPDATE_MANIFEST_PRIVATE_KEY" \
+          --output dist/update.json.sig
+
     - name: Validate update.json
       run: |
         dotnet run --project tools/FamilyMoney.ReleaseTool/FamilyMoney.ReleaseTool.csproj -c Release --no-build -- \
@@ -391,6 +419,16 @@ jobs:
           --windows dist/FamilyMoney.Desktop-win-x64.zip \
           --android dist/FamilyMoney.Android.apk \
           --linux dist/FamilyMoney.Desktop-linux-x64.tar.gz
+
+    - name: Validate update.json signature
+      env:
+        UPDATE_MANIFEST_PUBLIC_KEY: ${{ secrets.UPDATE_MANIFEST_PUBLIC_KEY }}
+      run: |
+        dotnet run --project tools/FamilyMoney.ReleaseTool/FamilyMoney.ReleaseTool.csproj -c Release --no-build -- \
+          verify-signature \
+          --manifest dist/update.json \
+          --signature dist/update.json.sig \
+          --public-key "$UPDATE_MANIFEST_PUBLIC_KEY"
 
     - name: Publish GitHub Release
       env:

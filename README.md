@@ -221,7 +221,8 @@ Android APK и публикует GitHub Release с тегом `v0.<YYMMDD>.<run
 - `FamilyMoney.Desktop-win-x64.zip` — Windows-сборка с `FamilyMoney.Updater.exe`;
 - `FamilyMoney.Desktop-linux-x64.tar.gz` — Linux-сборка;
 - `FamilyMoney.Android.apk` — подписанный APK;
-- `update.json` — манифест с версией, размерами и SHA-256 ассетов.
+- `update.json` — манифест с версией, размерами и SHA-256 ассетов;
+- `update.json.sig` — ECDSA P-256 подпись манифеста (релизный CI требует ключи).
 
 Приложение проверяет последний релиз при запуске (не чаще раза в 12 часов) и
 вручную в настройках. Проверка работает в релизной сборке; локальная сборка из
@@ -233,6 +234,12 @@ Android APK и публикует GitHub Release с тегом `v0.<YYMMDD>.<run
 приложение скачивает APK, проверяет подпись и `versionCode` и передаёт файл
 системному установщику; Linux пока обновляется вручную.
 Как устроен механизм и что осталось: [docs/self-update.md](docs/self-update.md).
+
+Для подписи манифеста один раз сгенерируйте пару ключей:
+`dotnet run --project tools/FamilyMoney.ReleaseTool -- keygen --private-key manifest-private.key --public-key manifest-public.key`.
+Приватный ключ положите в GitHub secret `UPDATE_MANIFEST_PRIVATE_KEY`, публичный —
+в `UPDATE_MANIFEST_PUBLIC_KEY`; без них релизный job падает. Приватный ключ не
+коммитится.
 
 ### Linux
 

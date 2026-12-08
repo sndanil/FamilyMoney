@@ -350,6 +350,15 @@ public sealed class GitHubReleaseClient
         int maxBytes,
         CancellationToken ct = default)
     {
+        var bytes = await FetchBytesAsync(url, maxBytes, ct);
+        return bytes == null ? null : Encoding.UTF8.GetString(bytes);
+    }
+
+    public async Task<byte[]?> FetchBytesAsync(
+        string url,
+        int maxBytes,
+        CancellationToken ct = default)
+    {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
             || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
         {
@@ -379,7 +388,7 @@ public sealed class GitHubReleaseClient
                 return null;
             }
 
-            return Encoding.UTF8.GetString(bytes);
+            return bytes;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

@@ -293,21 +293,54 @@ public sealed class UpdateService : IUpdateService
         UpdateManifest? manifest = null;
         if (manifestAsset != null)
         {
-            var json = await _client.FetchTextAsync(
+            var manifestBytes = await _client.FetchBytesAsync(
                 manifestAsset.BrowserDownloadUrl,
                 _options.MaxManifestBytes,
                 ct);
 
-            if (string.IsNullOrWhiteSpace(json))
+            if (manifestBytes == null || manifestBytes.Length == 0)
             {
                 return new UpdateCheckResult(
                     UpdateCheckStatus.InvalidData,
                     "Не удалось прочитать манифест обновления.");
             }
 
+            var signatureAsset = assets.FirstOrDefault(
+                asset => string.Equals(
+                    asset.Name,
+                    ManifestSigner.SignatureAssetName,
+                    StringComparison.Ordinal));
+            var signature = signatureAsset == null
+                ? null
+                : await _client.FetchTextAsync(
+                    signatureAsset.BrowserDownloadUrl,
+                    _options.MaxManifestBytes,
+                    ct);
+
+            var signatureStatus = ManifestSignatureSettings.Verify(
+                manifestBytes,
+                signature?.Trim());
+            if (signatureStatus is ManifestSignatureStatus.Missing
+                or ManifestSignatureStatus.Invalid)
+            {
+                _logger.LogWarning(
+                    "Update manifest signature rejected: {Status}",
+                    signatureStatus);
+                return new UpdateCheckResult(
+                    UpdateCheckStatus.InvalidData,
+                    signatureStatus == ManifestSignatureStatus.Missing
+                        ? "В релизе нет подписи манифеста обновления."
+                        : "Подпись манифеста обновления неверна.");
+            }
+
+            if (signatureStatus == ManifestSignatureStatus.Valid)
+            {
+                _logger.LogInformation("Update manifest signature verified.");
+            }
+
             try
             {
-                manifest = JsonSerializer.Deserialize<UpdateManifest>(json, JsonOptions);
+                manifest = JsonSerializer.Deserialize<UpdateManifest>(manifestBytes, JsonOptions);
             }
             catch (JsonException ex)
             {

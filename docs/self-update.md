@@ -1,6 +1,7 @@
 # Самообновление Windows и Android: проект
 
-Статус: **этапы 0–3 реализованы в рабочем дереве; этап 4 не начат**.
+Статус: **этапы 0–3 реализованы; этап 4 частично — подпись `update.json`
+реализована, Authenticode/beta/Linux/«Что нового» не начаты**.
 Документ описывает механизм целиком: контракт релиза, общий код проверки,
 установку на Windows и Android, откат, безопасность и порядок внедрения.
 Связанные файлы: `.github/workflows/release.yml`,
@@ -85,7 +86,7 @@ Linux можно было добавить позже без переделки.
 | Проверка на клиенте | При старте (не чаще раза в 12 ч) и вручную; фоновая проверка не блокирует UI |
 | Windows | Отдельный `FamilyMoney.Updater.exe`: ждёт выхода приложения, меняет каталоги местами, перезапускает, при неудаче откатывает |
 | Android | общий `HttpClient` с прогрессом → проверка SHA-256/подписи/`versionCode` → `PackageInstaller` → системное подтверждение |
-| Подпись | Android: обязательная подпись APK + сверка с установленной. Windows: SHA-256; Authenticode и подпись манифеста — опционально |
+| Подпись | Android: обязательная подпись APK + сверка с установленной; Windows/Android: ECDSA-подпись `update.json`; Authenticode не включён |
 | Данные | Обновление не касается каталога данных; перед установкой — обычный бэкап базы |
 
 ## 4. Контракт релиза
@@ -173,6 +174,7 @@ source-generated `JsonSerializerContext`, чтобы trimming/AOT не выре�
 | `FamilyMoney.Android.apk` | Подписанный APK | да |
 | `FamilyMoney.Desktop-linux-x64.tar.gz` | Linux (пока вне механизма) | нет |
 | `update.json` | Манифест обновления | да |
+| `update.json.sig` | ECDSA P-256 подпись сырых байтов `update.json` | да для релизной сборки |
 
 Имена фиксированы: клиент ищет их по имени, а не по «первому попавшемуся»
 ассету. Неподписанный APK (`FamilyMoney.Android-unsigned.apk`) в релиз не
@@ -182,7 +184,10 @@ source-generated `JsonSerializerContext`, чтобы trimming/AOT не выре�
 ### 4.3 `update.json`
 
 Манифест генерируется в release job из уже собранных файлов, поэтому хеши
-всегда соответствуют опубликованным ассетам.
+всегда соответствуют опубликованным ассетам. Затем release job подписывает
+**сырые байты** `update.json` offline-ключом ECDSA P-256 и кладёт рядом
+`update.json.sig` (base64). Приложение проверяет подпись до разбора JSON;
+если публичный ключ зашит в сборку, манифест без валидной подписи отвергается.
 
 ```json
 {
@@ -232,10 +237,10 @@ source-generated `JsonSerializerContext`, чтобы trimming/AOT не выре�
 - `minSdk` — минимальный API; на старом устройстве обновление не предлагается.
 - `entryPoint` — только Windows; updater проверяет, что файл есть в архиве.
 
-Манифест **не подписан** в первой версии. Для Android это компенсируется
-проверкой подписи APK: даже подменённый манифест не позволит поставить APK с
-чужим ключом. Для Windows первая версия полагается на TLS + SHA-256; усиление
-(подпись манифеста или Authenticode) описано в разделе 8.
+Манифест подписывается ECDSA P-256 в этапе 4: релизный CI требует offline-ключ
+и публикует `update.json.sig`. Android дополнительно сверяет подпись APK с
+установленной; Windows использует подписанный манифест и SHA-256. Authenticode
+для exe пока не включён (нужен сертификат).
 
 ### 4.4 Изменения в `release.yml`
 
@@ -258,8 +263,9 @@ source-generated `JsonSerializerContext`, чтобы trimming/AOT не выре�
    --print-certs` подтверждает подпись. Ошибка → job падает.
 6. **Job `release`** скачивает артефакты, проверяет наличие файлов, запускает
    .NET-инструмент `tools/FamilyMoney.ReleaseTool`: он считает `sha256`/`size`,
-   генерирует `update.json` и независимо проверяет его по фактическим файлам.
-   Только после этого делается `gh release create`.
+   генерирует `update.json`, подписывает его offline-ключом и независимо
+   проверяет манифест и подпись по фактическим файлам. Только после этого
+   делается `gh release create`.
 7. Повторный запуск того же workflow run (re-run) видит существующий тег:
    ассеты перезаписываются, релиз не создаётся заново. Это аварийный путь;
    обычная новая сборка всегда получает новый `run` и новый тег.
@@ -307,6 +313,18 @@ dotnet run --project tools/FamilyMoney.ReleaseTool/FamilyMoney.ReleaseTool.cspro
   --android dist/FamilyMoney.Android.apk \
   --linux dist/FamilyMoney.Desktop-linux-x64.tar.gz
 
+dotnet run --project tools/FamilyMoney.ReleaseTool/FamilyMoney.ReleaseTool.csproj \
+  -c Release --no-build -- sign \
+  --manifest dist/update.json \
+  --key "$UPDATE_MANIFEST_PRIVATE_KEY" \
+  --output dist/update.json.sig
+
+dotnet run --project tools/FamilyMoney.ReleaseTool/FamilyMoney.ReleaseTool.csproj \
+  -c Release --no-build -- verify-signature \
+  --manifest dist/update.json \
+  --signature dist/update.json.sig \
+  --public-key "$UPDATE_MANIFEST_PUBLIC_KEY"
+
 gh release create "$tag" dist/* --title "$tag" --generate-notes
 ```
 
@@ -316,6 +334,9 @@ gh release create "$tag" dist/* --title "$tag" --generate-notes
   — обычный консольный проект .NET 10, без внешних утилит.
   `ReleaseManifestBuilder` лежит в `FamilyMoney.Updates`, поэтому генерация и
   проверка используют общий DTO и покрыты тестами.
+- Релиз требует GitHub secrets `UPDATE_MANIFEST_PRIVATE_KEY` и
+  `UPDATE_MANIFEST_PUBLIC_KEY`; без них job падает до публикации.
+  Публичный ключ передаётся в сборки как `-p:ManifestPublicKey=...`.
 - `update.json` не кладётся в zip и не нужен приложению внутри поставки: он
   читается из релиза.
 - `gh release create` с `dist/*` захватит и `update.json`, и все платформенные
@@ -335,6 +356,7 @@ gh release create "$tag" dist/* --title "$tag" --generate-notes
 │  GitHubReleaseClient  releases/latest, ETag, лимиты, манифест       │
 │  UpdateService        проверка, выбор ассета, состояние             │
 │  UpdateStateStore     etag.json, lastCheck, пропущенная версия      │
+│  ManifestSigner       ECDSA P-256 подпись update.json               │
 │  IUpdateInstaller     платформенная установка                       │
 └───────────────┬───────────────────────────────┬────────────────────┘
                 │                               │
@@ -422,16 +444,18 @@ If-None-Match: "<etag из прошлой проверки>"
 2. Если с последней проверки прошло < 12 ч и проверка не ручная → выходим.
 3. GET releases/latest с ETag.
 4. На 304 берём закешированный release JSON.
-5. Проверяем: tag/version, channel, наличие update.json в assets.
-6. Скачиваем update.json (лимит 64 КБ) с таймаутом 15 с.
-7. Валидируем схему, версию, платформу, имя ассета, размер, sha256.
-8. Сравниваем version с BuildInfo.Version:
+5. Проверяем: tag/version, channel, наличие update.json и update.json.sig.
+6. Скачиваем update.json и update.json.sig (лимит 64 КБ).
+7. Если в сборке задан ManifestPublicKey — проверяем ECDSA-подпись сырых
+   байтов update.json; без подписи/с неверной подписью обновление отвергаем.
+8. Валидируем схему, версию, платформу, имя ассета, размер, sha256.
+9. Сравниваем version с BuildInfo.Version:
    - больше → UpdateAvailable;
    - равно/меньше → UpToDate;
    - версия пропущена пользователем → Skipped (но ручная проверка показывает).
-9. Для Android дополнительно: `versionCode` из манифеста > текущего
-   (`IUpdateInstaller.CurrentVersionCode`).
-10. Сохраняем lastCheck, etag, кеш релиза.
+10. Для Android дополнительно: `versionCode` из манифеста > текущего
+    (`IUpdateInstaller.CurrentVersionCode`).
+11. Сохраняем lastCheck, etag, кеш релиза.
 ```
 
 **Состояния:**
@@ -977,7 +1001,7 @@ session.Commit(pending.IntentSender);
 | Угроза | Контроль |
 |---|---|
 | MITM/подмена файла при скачивании | HTTPS, проверка `size` и SHA-256 из манифеста |
-| Подмена релиза/манифеста на GitHub | Android: сверка подписи APK с установленной; Windows: TLS + хеш, опционально Authenticode/подпись манифеста |
+| Подмена релиза/манифеста на GitHub | подпись `update.json` ECDSA P-256; Android дополнительно сверяет подпись APK с установленной |
 | Zip-slip / path traversal | безопасная распаковка с проверкой каждого пути |
 | Zip-bomb | лимиты на число записей и распакованный размер |
 | Downgrade | сравнение версий; Android дополнительно `versionCode` |
@@ -995,19 +1019,21 @@ session.Commit(pending.IntentSender);
   часть предупреждений SmartScreen и позволяет проверять издателя. Проверка:
   `WinVerifyTrust` или `X509Certificate.CreateFromSignedFile` + цепочка.
   Сертификат не обязателен для работы механизма, но желателен.
-- **Подпись манифеста** (опционально, этап 4): отдельный offline-ключ
-  Ed25519/minisign, публичная часть в приложении, `update.json.sig` в релизе.
-  Защищает от подмены релиза на GitHub, если у атакующего нет ключа. Добавляет
-  операционную сложность; для семейного приложения может быть избыточно.
+- **Подпись манифеста**: отдельный offline-ключ ECDSA P-256, публичная часть
+  зашита в приложение, `update.json.sig` лежит в релизе. Защищает от подмены
+  релиза на GitHub, если у атакующего нет ключа. Реализована в этапе 4;
+  релизный CI требует оба секрета и падает без них.
 - **Пиннинг репозитория**: owner/repo зашиты в код, не настраиваются
   пользователем. Нельзя перенаправить обновление на чужой репозиторий.
 - **Никаких токенов GitHub в приложении**: только публичный API.
 
 ### 8.3 Ограничения
 
-- Хеш в манифесте защищает от повреждения/подмены по дороге, но не от
-  компрометации самого релиза. Для Windows это осознанный компромисс первой
-  версии.
+- Хеш в манифесте защищает от повреждения/подмены по дороге; подпись манифеста
+  защищает от подмены релиза на GitHub. Если скомпрометирован CI-секрет
+  подписи, подпись перестаёт быть доверенным якорем.
+- Authenticode для Windows пока не включён: SmartScreen может предупреждать
+  при первом запуске; это не влияет на проверку хеша/подписи манифеста.
 - Подпись манифеста не защищает от компрометации CI-секрета подписи.
 - Пользователь с правами на каталог приложения может подменить файлы; это вне
   модели угроз.
@@ -1165,13 +1191,38 @@ APK подписан; старый APK не публикуется; повтор
 Полный end-to-end на реальном устройстве требует следующего релиза и
 подключённого телефона.
 
-### Этап 4. Усиление (по желанию)
+### Этап 4. Усиление
 
-- Authenticode для Windows.
-- Подпись `update.json` (Ed25519/minisign).
-- Канал `beta` через prerelease и `releases` с фильтром.
-- Linux-обновление (тот же `FamilyMoney.Updates`, другой installer).
-- Периодическая проверка раз в 6 ч и «Что нового» на Windows.
+- ✅ Подпись `update.json` ECDSA P-256 (offline-ключ, `update.json.sig`) —
+  реализована.
+- ⬜ Authenticode для Windows — нужен сертификат.
+- ⬜ Канал `beta` через prerelease и `releases` с фильтром.
+- ⬜ Linux-обновление (тот же `FamilyMoney.Updates`, другой installer).
+- ⬜ Периодическая проверка раз в 6 ч и «Что нового» после установки.
+
+#### Ключи подписи манифеста
+
+Публичный ключ зашивается в сборку через `-p:ManifestPublicKey=...`; если он
+задан, приложение требует `update.json.sig` и отвергает манифест без подписи
+или с неверной подписью. Локальная сборка без ключа работает без подписи.
+
+Один раз сгенерировать пару ключей:
+
+```bash
+dotnet run --project tools/FamilyMoney.ReleaseTool -- keygen \
+  --private-key manifest-private.key \
+  --public-key manifest-public.key
+```
+
+- `manifest-private.key` — в GitHub Actions secret
+  `UPDATE_MANIFEST_PRIVATE_KEY`; в репозиторий не коммитить (он в `.gitignore`).
+- `manifest-public.key` — в secret `UPDATE_MANIFEST_PUBLIC_KEY`; CI передаёт
+  его в сборки как `ManifestPublicKey`.
+- Потеря/компрометация private key означает потерю доверия к подписи;
+  публичный ключ меняется только вместе с новой сборкой приложения.
+  Смена ключа требует ручной переустановки уже выпущенных версий.
+- CI без этих секретов падает до публикации: это защита от случайного
+  unsigned-релиза.
 
 ## 12. Открытые вопросы
 
@@ -1193,7 +1244,8 @@ APK подписан; старый APK не публикуется; повтор
 
 Ниже целевой контракт. На этапе 1 реализованы проверка и UI, на этапе 2 —
 скачивание и `IUpdateInstaller` для Windows, на этапе 3 — Android-установщик
-с проверкой APK, разрешением «неизвестные источники» и `PackageInstaller`.
+с проверкой APK, разрешением «неизвестные источники» и `PackageInstaller`,
+на этапе 4 — ECDSA-подпись `update.json`.
 
 ```csharp
 namespace FamilyMoney.Updates;

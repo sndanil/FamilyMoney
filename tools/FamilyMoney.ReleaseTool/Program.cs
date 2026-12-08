@@ -21,6 +21,9 @@ internal static class Program
             {
                 "generate" => Generate(options),
                 "verify" => Verify(options),
+                "keygen" => Keygen(options),
+                "sign" => Sign(options),
+                "verify-signature" => VerifySignature(options),
                 _ => Unknown(command),
             };
         }
@@ -82,6 +85,65 @@ internal static class Program
         Console.Error.WriteLine($"manifest: неизвестная команда {command}");
         PrintUsage();
         return 1;
+    }
+
+    private static int Keygen(IReadOnlyDictionary<string, string> options)
+    {
+        var (publicKey, privateKey) = ManifestSigner.GenerateKeyPair();
+        var privatePath = Required(options, "private-key");
+        var publicPath = Required(options, "public-key");
+        WriteSecret(privatePath, privateKey);
+        File.WriteAllText(publicPath, publicKey + Environment.NewLine);
+        Console.WriteLine($"private key: {privatePath} (не коммитить, положить в GitHub secret)");
+        Console.WriteLine($"public key:  {publicPath}");
+        Console.WriteLine(publicKey);
+        return 0;
+    }
+
+    private static int Sign(IReadOnlyDictionary<string, string> options)
+    {
+        var manifestPath = Required(options, "manifest");
+        var privateKey = Required(options, "key");
+        var output = Required(options, "output");
+        var data = File.ReadAllBytes(manifestPath);
+        var signature = ManifestSigner.Sign(data, privateKey);
+        File.WriteAllText(output, signature + Environment.NewLine);
+        Console.WriteLine($"signature: {output}");
+        return 0;
+    }
+
+    private static int VerifySignature(IReadOnlyDictionary<string, string> options)
+    {
+        var manifestPath = Required(options, "manifest");
+        var signaturePath = Required(options, "signature");
+        var publicKey = Required(options, "public-key");
+        var data = File.ReadAllBytes(manifestPath);
+        var signature = File.ReadAllText(signaturePath).Trim();
+        if (!ManifestSigner.Verify(data, signature, publicKey))
+        {
+            Console.Error.WriteLine("manifest: подпись неверна.");
+            return 1;
+        }
+
+        Console.WriteLine("подпись update.json проверена.");
+        return 0;
+    }
+
+    private static void WriteSecret(string path, string value)
+    {
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!string.IsNullOrWhiteSpace(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        File.WriteAllText(path, value + Environment.NewLine);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(
+                path,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
     }
 
     private static string Required(
@@ -153,6 +215,15 @@ internal static class Program
 
               dotnet run --project tools/FamilyMoney.ReleaseTool -- verify \
                 --manifest dist/update.json ... те же аргументы ...
+
+              dotnet run --project tools/FamilyMoney.ReleaseTool -- keygen \
+                --private-key manifest-private.key --public-key manifest-public.key
+
+              dotnet run --project tools/FamilyMoney.ReleaseTool -- sign \
+                --manifest dist/update.json --key <private-key-base64> --output dist/update.json.sig
+
+              dotnet run --project tools/FamilyMoney.ReleaseTool -- verify-signature \
+                --manifest dist/update.json --signature dist/update.json.sig --public-key <public-key-base64>
             """);
     }
 }
