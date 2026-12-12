@@ -829,11 +829,10 @@ public sealed class SyncService : ISyncService
         var tempPath = databasePath + ".sync-restore";
         await objectStore.DownloadFileAsync(snapshotKey, tempPath, cancellationToken);
 
-        if (File.Exists(databasePath))
-        {
-            File.Delete(databasePath);
-        }
-
+        // Заменяем файл одним шагом. Раньше здесь было File.Delete + File.Move:
+        // если Move срывался (файл занят, диск отвалился), база оставалась
+        // удалённой, то есть данные терялись. Move с overwrite заменяет файл
+        // атомарно и при занятом файле оставляет прежнюю базу на месте.
         File.Move(tempPath, databasePath, overwrite: true);
     }
 
