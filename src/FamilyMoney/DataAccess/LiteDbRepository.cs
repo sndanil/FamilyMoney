@@ -7,6 +7,7 @@ using LiteDB;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -1302,6 +1303,9 @@ public class LiteDbRepository : IRepository
     /// <summary>Пауза между попытками, если файл занят внешним процессом.</summary>
     private const int OpenRetryDelayMs = 50;
 
+    /// <summary>Открытие дольше этого пишем в журнал: это уже заметно пользователю.</summary>
+    private const int SlowOpenThresholdMs = 300;
+
     // Раньше база открывалась в Direct-режиме, и второй LiteDatabase в том же
     // процессе получал sharing violation: фоновая пересборка списка операций
     // держит файл, а UI-поток в это время сохраняет счёт. Повторы с Thread.Sleep
@@ -1312,16 +1316,32 @@ public class LiteDbRepository : IRepository
 
     private LiteDatabase OpenShared(string databasePath, bool readOnly = false)
     {
+        var started = Stopwatch.StartNew();
+
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                return new LiteDatabase(new ConnectionString
+                var database = new LiteDatabase(new ConnectionString
                 {
                     Filename = databasePath,
                     Connection = ConnectionType.Shared,
                     ReadOnly = readOnly,
                 });
+
+                // Медленное открытие — симптом внешней блокировки (сетевой диск,
+                // антивирус, облачная папка). Без этой записи такое «зависание»
+                // не видно в журнале вообще.
+                if (started.ElapsedMilliseconds > SlowOpenThresholdMs)
+                {
+                    _logger.LogWarning(
+                        "Opening database {Path} took {Elapsed} ms (attempt {Attempt})",
+                        databasePath,
+                        started.ElapsedMilliseconds,
+                        attempt);
+                }
+
+                return database;
             }
             catch (IOException ex) when (attempt < OpenAttempts && IsDatabaseBusy(ex))
             {
