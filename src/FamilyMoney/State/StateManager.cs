@@ -13,9 +13,11 @@ public sealed class StateManager : IStateManager
         return _mainState;
     }
 
-    public void SetMainState(MainState state)
+    public void SetMainState(MainState state) => SetMainState(state, MainStateChangeReason.Reload);
+
+    public void SetMainState(MainState state, MainStateChangeReason reason)
     {
         _mainState = state;
-        WeakReferenceMessenger.Default.Send(new MainStateChangedMessage(state));
+        WeakReferenceMessenger.Default.Send(new MainStateChangedMessage(state, reason));
     }
 }

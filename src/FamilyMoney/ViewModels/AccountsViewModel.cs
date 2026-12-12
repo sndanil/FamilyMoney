@@ -7,6 +7,7 @@ using FamilyMoney.Messages;
 using FamilyMoney.Models;
 using FamilyMoney.State;
 using FamilyMoney.Utils;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -27,6 +28,7 @@ public partial class AccountsViewModel : ViewModelBase
     private readonly IStateManager _stateManager;
     private readonly IAccountLocalSettingsStore _localSettings;
     private readonly IGlobalConfiguration _configuration;
+    private readonly ILogger<AccountsViewModel>? _logger;
     private int _depositWarningDays;
 
     [ObservableProperty]
@@ -61,12 +63,14 @@ public partial class AccountsViewModel : ViewModelBase
         IRepository repository,
         IStateManager stateManager,
         IAccountLocalSettingsStore localSettings,
-        IGlobalConfiguration configuration)
+        IGlobalConfiguration configuration,
+        ILogger<AccountsViewModel>? logger = null)
     {
         _repository = repository;
         _stateManager = stateManager;
         _localSettings = localSettings;
         _configuration = configuration;
+        _logger = logger;
         _depositWarningDays = configuration.Get().GetDepositWarningDays();
 
         SubscribeMessages();
@@ -202,7 +206,9 @@ public partial class AccountsViewModel : ViewModelBase
             if (m != null)
             {
                 var state = _stateManager.GetMainState();
-                _stateManager.SetMainState(state with { SelectedAccountId = m.AccountId });
+                _stateManager.SetMainState(
+                    state with { SelectedAccountId = m.AccountId },
+                    MainStateChangeReason.Selection);
             }
         });
 
@@ -285,31 +291,54 @@ public partial class AccountsViewModel : ViewModelBase
     public async Task AddGroupAsync()
     {
         var account = new AccountViewModel { IsGroup = true };
-        var result = await WeakReferenceMessenger.Default.Send(new ModelEditMessage<AccountViewModel>(account)); ;
-        if (result != null)
-        {
-            Total.Children.Add(result);
-            result.Parent = Total;
-            result.Id = Guid.NewGuid();
-            result.SetDepositWarningDays(_depositWarningDays);
-            Save(null, result);
-            RefreshVisibleOrder();
-        }
+        var result = await WeakReferenceMessenger.Default.Send(new ModelEditMessage<AccountViewModel>(account));
+        await AddNewAccountAsync(result, Total);
     }
 
     [RelayCommand]
     public async Task AddElementAsync()
     {
+        var parent = SelectedAccount?.IsGroup == true ? SelectedAccount : (SelectedAccount?.Parent ?? Total);
         var account = new AccountViewModel();
         var result = await WeakReferenceMessenger.Default.Send(new ModelEditMessage<AccountViewModel>(account));
-        if (result != null)
+        await AddNewAccountAsync(result, parent);
+    }
+
+    /// <summary>
+    /// Добавляет счёт, созданный в диалоге, в дерево и сохраняет его в базу.
+    /// </summary>
+    /// <remarks>
+    /// Работа намеренно начинается с <see cref="Task.Yield"/>: результат диалога
+    /// приходит из обработчика закрытия окна, а сохранение открывает базу и
+    /// рассылает сообщения. Если делать это прямо в обработчике закрытия, любая
+    /// заминка с файлом базы выглядит как зависшее окно, а исключение ломает
+    /// закрытие диалога и оставляет главное окно заблокированным.
+    /// </remarks>
+    private async Task AddNewAccountAsync(AccountViewModel? result, AccountViewModel parent)
+    {
+        if (result == null)
         {
-            var parent = SelectedAccount?.IsGroup == true ? SelectedAccount : (SelectedAccount?.Parent ?? Total);
-            parent.Children.Add(result);
-            result.Id = Guid.NewGuid();
-            result.Parent = parent;
+            return;
+        }
+
+        await Task.Yield();
+
+        result.Id = Guid.NewGuid();
+        result.Parent = parent;
+        parent.Children.Add(result);
+
+        try
+        {
             result.SetDepositWarningDays(_depositWarningDays);
             Save(null, result);
+            RefreshVisibleOrder();
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Failed to create account {AccountName}", result.Name);
+
+            // Счёт не сохранился — не оставляем его в дереве как «фантом».
+            parent.Children.Remove(result);
             RefreshVisibleOrder();
         }
     }
@@ -341,16 +370,29 @@ public partial class AccountsViewModel : ViewModelBase
         };
         var result = await WeakReferenceMessenger.Default.Send(new ModelEditMessage<AccountViewModel>(account));
 
-        if (result is { IsDeleted: true })
+        if (result == null)
         {
-            DeleteAccount(editAccount);
             return;
         }
 
-        if (result != null)
+        // См. комментарий в AddNewAccountAsync: не работаем внутри обработчика
+        // закрытия диалога.
+        await Task.Yield();
+
+        try
         {
+            if (result.IsDeleted)
+            {
+                DeleteAccount(editAccount);
+                return;
+            }
+
             result.ImageData = await ImageNormalizer.NormalizeLegacyAsync(result.ImageData);
             Save(editAccount, result);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Failed to save account {AccountName}", result.Name);
         }
     }
 
@@ -395,7 +437,9 @@ public partial class AccountsViewModel : ViewModelBase
         account.Parent?.Children.Remove(account);
 
         var state = _stateManager.GetMainState();
-        _stateManager.SetMainState(state with { Accounts = [.. Total.Children] });
+        _stateManager.SetMainState(
+            state with { Accounts = [.. Total.Children] },
+            MainStateChangeReason.Accounts);
 
         if (state.SelectedAccountId == id)
         {
@@ -540,9 +584,6 @@ public partial class AccountsViewModel : ViewModelBase
             one.AnnualRate = annualRate;
         }
 
-        var state = _stateManager.GetMainState();
-        _stateManager.SetMainState(state with { Accounts = [.. Total.Children] });
-
         var existingAccount = _repository!.GetAccount(other.Id.Value);
         _repository!.UpdateAccount(new Models.Account
         {
@@ -556,14 +597,18 @@ public partial class AccountsViewModel : ViewModelBase
             Icon = other.Icon,
             IconColor = other.IconColor,
             Sum = other.IsGroup ? 0 : (existingAccount?.Sum ?? 0),
-            Order = (other.Parent ?? Total).Children
-                        .Select((account, index) => (account, index))
-                        .Where(i => i.account.Id == other.Id)
-                        .Select(i => i.index)
-                        .First(),
+            Order = GetSiblingOrder(other.Parent ?? Total, other.Id),
         });
 
         RecalcAccounts();
+
+        // Состояние рассылаем после записи в базу: подписчики не должны видеть
+        // счёт, которого ещё нет в базе. Причина Accounts говорит им, что выборка
+        // операций не изменилась и пересобирать её не нужно.
+        var state = _stateManager.GetMainState();
+        _stateManager.SetMainState(
+            state with { Accounts = [.. Total.Children] },
+            MainStateChangeReason.Accounts);
     }
 
     private void UpdateChildren(AccountViewModel account)
@@ -572,5 +617,22 @@ public partial class AccountsViewModel : ViewModelBase
         {
             Save(child, child);
         }
+    }
+
+    /// <summary>
+    /// Позиция счёта среди соседей. Если счёта в родителе уже нет (например, его
+    /// успели перенести), ставим в конец: исключение здесь сорвало бы сохранение.
+    /// </summary>
+    private static int GetSiblingOrder(AccountViewModel parent, Guid? accountId)
+    {
+        for (var index = 0; index < parent.Children.Count; index++)
+        {
+            if (parent.Children[index].Id == accountId)
+            {
+                return index;
+            }
+        }
+
+        return parent.Children.Count;
     }
 }

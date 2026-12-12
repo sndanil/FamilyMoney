@@ -11,6 +11,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Threading;
 
 namespace FamilyMoney.DataAccess;
 
@@ -363,8 +364,6 @@ public class LiteDbRepository : IRepository
         CancellationToken cancellationToken = default)
     {
         using var _ = SyncContext.EnterApplyScope();
-        using var db = OpenDatabase();
-        var metaCollection = db.GetCollection<SyncImageMeta>(SyncImageMetaCollectionName);
         var failed = new List<Guid>();
         var applied = new List<SyncImageRecord>();
 
@@ -372,8 +371,10 @@ public class LiteDbRepository : IRepository
         {
             try
             {
-                var localMeta = metaCollection.FindOne(x => x.EntityId == image.EntityId);
-                if (localMeta != null && !ShouldReplaceImage(localMeta, image))
+                // База открывается короткими подключениями: файл нельзя держать
+                // открытым, пока картинка качается из сети — иначе сохранение
+                // счёта на UI-потоке ждало бы конца загрузки.
+                if (!NeedsApply(image))
                 {
                     continue;
                 }
@@ -381,36 +382,7 @@ public class LiteDbRepository : IRepository
                 var storageId = image.EntityId.ToString();
                 if (image.DeletedAt != null)
                 {
-                    if (!db.BeginTrans())
-                    {
-                        throw new InvalidOperationException("Не удалось начать применение картинки.");
-                    }
-
-                    try
-                    {
-                        db.FileStorage.Delete(storageId);
-                        metaCollection.Upsert(new SyncImageMeta
-                        {
-                            EntityId = image.EntityId,
-                            LastChange = image.LastChange,
-                            DeletedAt = image.DeletedAt,
-                            FileName = image.FileName ?? "image",
-                        });
-
-                        if (enqueueForPublish)
-                        {
-                            EnqueuePeerImage(db, image);
-                        }
-
-                        db.Commit();
-                        applied.Add(image);
-                    }
-                    catch
-                    {
-                        db.Rollback();
-                        throw;
-                    }
-
+                    ApplyImage(image, storageId, buffer: null);
                     continue;
                 }
 
@@ -428,36 +400,7 @@ public class LiteDbRepository : IRepository
                 await stream.CopyToAsync(buffer, cancellationToken);
                 buffer.Position = 0;
 
-                var fileName = string.IsNullOrWhiteSpace(image.FileName) ? "image" : image.FileName;
-                if (!db.BeginTrans())
-                {
-                    throw new InvalidOperationException("Не удалось начать применение картинки.");
-                }
-
-                try
-                {
-                    db.FileStorage.Upload(storageId, fileName, buffer);
-                    metaCollection.Upsert(new SyncImageMeta
-                    {
-                        EntityId = image.EntityId,
-                        LastChange = image.LastChange,
-                        DeletedAt = null,
-                        FileName = fileName,
-                    });
-
-                    if (enqueueForPublish)
-                    {
-                        EnqueuePeerImage(db, image);
-                    }
-
-                    db.Commit();
-                    applied.Add(image);
-                }
-                catch
-                {
-                    db.Rollback();
-                    throw;
-                }
+                ApplyImage(image, storageId, buffer);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -467,6 +410,62 @@ public class LiteDbRepository : IRepository
         }
 
         return new SyncImagesApplyResult(failed, applied);
+
+        bool NeedsApply(SyncImageRecord image)
+        {
+            using var db = OpenDatabase();
+            var localMeta = db.GetCollection<SyncImageMeta>(SyncImageMetaCollectionName)
+                .FindOne(x => x.EntityId == image.EntityId);
+
+            return localMeta == null || ShouldReplaceImage(localMeta, image);
+        }
+
+        void ApplyImage(SyncImageRecord image, string storageId, MemoryStream? buffer)
+        {
+            using var db = OpenDatabase();
+            var metaCollection = db.GetCollection<SyncImageMeta>(SyncImageMetaCollectionName);
+
+            if (!db.BeginTrans())
+            {
+                throw new InvalidOperationException("Не удалось начать применение картинки.");
+            }
+
+            try
+            {
+                string fileName;
+                if (buffer == null)
+                {
+                    db.FileStorage.Delete(storageId);
+                    fileName = string.IsNullOrWhiteSpace(image.FileName) ? "image" : image.FileName;
+                }
+                else
+                {
+                    fileName = string.IsNullOrWhiteSpace(image.FileName) ? "image" : image.FileName;
+                    db.FileStorage.Upload(storageId, fileName, buffer);
+                }
+
+                metaCollection.Upsert(new SyncImageMeta
+                {
+                    EntityId = image.EntityId,
+                    LastChange = image.LastChange,
+                    DeletedAt = image.DeletedAt,
+                    FileName = fileName,
+                });
+
+                if (enqueueForPublish)
+                {
+                    EnqueuePeerImage(db, image);
+                }
+
+                db.Commit();
+                applied.Add(image);
+            }
+            catch
+            {
+                db.Rollback();
+                throw;
+            }
+        }
     }
 
     public void Checkpoint()
@@ -515,7 +514,9 @@ public class LiteDbRepository : IRepository
         var collection = db.GetCollection<SyncImageMeta>(SyncImageMetaCollectionName);
         var known = collection.FindAll().Select(item => item.EntityId).ToHashSet();
 
-        foreach (var file in db.FileStorage.FindAll())
+        // Список файлов материализуем до вставок: иначе запись в ту же базу
+        // обрывает незавершённое чтение FileStorage.
+        foreach (var file in db.FileStorage.FindAll().ToList())
         {
             if (!Guid.TryParse(file.Id, out var entityId) || !known.Add(entityId))
             {
@@ -644,7 +645,7 @@ public class LiteDbRepository : IRepository
                 Directory.CreateDirectory(destinationDirectory);
             }
 
-            using (var db = new LiteDatabase(databasePath))
+            using (var db = OpenShared(databasePath))
             {
                 db.Checkpoint();
             }
@@ -709,7 +710,7 @@ public class LiteDbRepository : IRepository
             string? safetyName = null;
             if (File.Exists(databasePath))
             {
-                using (var db = new LiteDatabase(databasePath))
+                using (var db = OpenShared(databasePath))
                 {
                     db.Checkpoint();
                 }
@@ -760,7 +761,7 @@ public class LiteDbRepository : IRepository
             return null;
         }
 
-        using (var db = new LiteDatabase(databasePath))
+        using (var db = OpenShared(databasePath))
         {
             db.Checkpoint();
         }
@@ -838,13 +839,9 @@ public class LiteDbRepository : IRepository
         return safetyPath;
     }
 
-    private static void EnsureDatabaseFile(string path)
+    private void EnsureDatabaseFile(string path)
     {
-        using var db = new LiteDatabase(new ConnectionString
-        {
-            Filename = path,
-            ReadOnly = true,
-        });
+        using var db = OpenShared(path, readOnly: true);
         _ = db.GetCollectionNames().ToList();
     }
 
@@ -1299,22 +1296,42 @@ public class LiteDbRepository : IRepository
         }
     }
 
-    // Direct-режим быстрее, но второй LiteDatabase в том же процессе может
-    // получить sharing violation, если фоновая задача (например, построение
-    // списка транзакций) ещё держит файл. Короткие повторы переживают такую
-    // гонку, не переводя весь репозиторий на медленный Shared-режим.
-    private LiteDatabase OpenDatabase()
+    /// <summary>Сколько раз пробуем открыть файл, если его держит внешний процесс.</summary>
+    private const int OpenAttempts = 3;
+
+    /// <summary>Пауза между попытками, если файл занят внешним процессом.</summary>
+    private const int OpenRetryDelayMs = 50;
+
+    // Раньше база открывалась в Direct-режиме, и второй LiteDatabase в том же
+    // процессе получал sharing violation: фоновая пересборка списка операций
+    // держит файл, а UI-поток в это время сохраняет счёт. Повторы с Thread.Sleep
+    // на UI-потоке превращали эту гонку в секундное «зависание», а после десяти
+    // неудач — в исключение посреди сохранения. Shared-режим разрешает нескольким
+    // подключениям работать с одним файлом одновременно, поэтому гонки нет.
+    private LiteDatabase OpenDatabase() => OpenShared(DatabasePath);
+
+    private LiteDatabase OpenShared(string databasePath, bool readOnly = false)
     {
-        const int maxAttempts = 10;
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                return new LiteDatabase(DatabasePath);
+                return new LiteDatabase(new ConnectionString
+                {
+                    Filename = databasePath,
+                    Connection = ConnectionType.Shared,
+                    ReadOnly = readOnly,
+                });
             }
-            catch (IOException ex) when (attempt < maxAttempts && IsDatabaseBusy(ex))
+            catch (IOException ex) when (attempt < OpenAttempts && IsDatabaseBusy(ex))
             {
-                System.Threading.Thread.Sleep(100);
+                _logger.LogWarning(
+                    ex,
+                    "Database {Path} is busy, retry {Attempt}/{Attempts}",
+                    databasePath,
+                    attempt,
+                    OpenAttempts);
+                Thread.Sleep(OpenRetryDelayMs);
             }
         }
     }

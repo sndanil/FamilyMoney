@@ -24,6 +24,7 @@ public partial class App : Application
     {
         AppInit.InitHost(ConfigureServices, Design.IsDesignMode);
         var host = AppInit.GlobalHost ?? throw new InvalidOperationException("Host initialization failed.");
+        AppDiagnostics.AttachUiThreadExceptionHandler();
         DatabasePathAdoption.Apply(host.Services.GetRequiredService<IGlobalConfiguration>());
 
         var mainViewModel = host.Services.GetRequiredService<MainViewModel>();

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using FamilyMoney.DataAccess;
+using FamilyMoney.Navigation;
 using FamilyMoney.Navigation.Services;
 using FamilyMoney.Services;
 using FamilyMoney.ViewModels;
@@ -25,6 +26,8 @@ public partial class App : Application
         AppInit.InitHost(ConfigureServices, Design.IsDesignMode);
 
         var host = AppInit.GlobalHost ?? throw new InvalidOperationException("Host initialization failed.");
+
+        AppDiagnostics.AttachUiThreadExceptionHandler();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {

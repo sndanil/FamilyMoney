@@ -237,6 +237,8 @@ public partial class PeriodViewModel: ViewModelBase
         }
 
         var state = _stateManager.GetMainState();
-        _stateManager.SetMainState(state with { PeriodFrom = From, PeriodTo = To });
+        _stateManager.SetMainState(
+            state with { PeriodFrom = From, PeriodTo = To },
+            MainStateChangeReason.Period);
     }
 }

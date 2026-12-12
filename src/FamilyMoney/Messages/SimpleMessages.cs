@@ -10,7 +10,7 @@ public record AccountExpandMessage(Guid? AccountId, bool IsExpanded);
 
 public record AccountHideMessage(Guid? AccountId, bool IsHidden);
 
-public record MainStateChangedMessage(MainState State);
+public record MainStateChangedMessage(MainState State, MainStateChangeReason Reason = MainStateChangeReason.Reload);
 
 public record DatabaseChangedMessage;
 

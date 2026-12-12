@@ -7,6 +7,7 @@ using FamilyMoney.Messages;
 using FamilyMoney.Models;
 using FamilyMoney.State;
 using FamilyMoney.Utils;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -29,6 +30,7 @@ public partial class TransactionsViewModel : ViewModelBase
     private readonly IRepository _repository;
     private readonly IStateManager _stateManager;
     private readonly IGlobalConfiguration _configuration;
+    private readonly ILogger<TransactionsViewModel>? _logger;
 
     private DateTime _lastTransactionDate = DateTime.Today;
 
@@ -133,11 +135,16 @@ public partial class TransactionsViewModel : ViewModelBase
         get => _selectedTransactionGroups;
     }
 
-    public TransactionsViewModel(IRepository repository, IStateManager stateManager, IGlobalConfiguration configuration)
+    public TransactionsViewModel(
+        IRepository repository,
+        IStateManager stateManager,
+        IGlobalConfiguration configuration,
+        ILogger<TransactionsViewModel>? logger = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _stateManager = stateManager ?? throw new ArgumentNullException(nameof(stateManager));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _logger = logger;
 
         RecentAppliedTags.CollectionChanged += RecentAppliedTags_CollectionChanged;
         foreach (var tag in _configuration.Get().RecentAppliedTransactionTags ?? [])
@@ -456,15 +463,21 @@ public partial class TransactionsViewModel : ViewModelBase
 
     private void SubscribeMessages()
     {
-        WeakReferenceMessenger.Default.Register<TransactionsViewModel, MainStateChangedMessage>(this, async (t, m) =>
+        // Список операций пересобирается только когда меняется сама выборка:
+        // счёт, период или база. Правка дерева счетов проходит под причиной
+        // Accounts — иначе каждая правка счёта поднимала бы полную пересборку
+        // в фоне и сталкивалась бы с записью в базу на UI-потоке.
+        WeakReferenceMessenger.Default.Register<TransactionsViewModel, MainStateChangedMessage>(this, static (t, m) =>
         {
-            if (m?.State != null)
+            if (m?.State == null || m.Reason == MainStateChangeReason.Accounts)
             {
-                await RefreshTransactions(m.State);
+                return;
             }
+
+            t.RunSafely(() => t.RefreshTransactions(m.State), "refresh after state change");
         });
 
-        WeakReferenceMessenger.Default.Register<TransactionsViewModel, CategoryUpdateMessage>(this, async (t, m) =>
+        WeakReferenceMessenger.Default.Register<TransactionsViewModel, CategoryUpdateMessage>(this, static (t, m) =>
         {
             if (m?.CategoryId != null)
             {
@@ -478,7 +491,7 @@ public partial class TransactionsViewModel : ViewModelBase
             t.InvalidateListsCache(categories: true, subCategories: true);
         });
 
-        WeakReferenceMessenger.Default.Register<TransactionsViewModel, SubCategoryRenamedMessage>(this, async (t, m) =>
+        WeakReferenceMessenger.Default.Register<TransactionsViewModel, SubCategoryRenamedMessage>(this, static (t, m) =>
         {
             lock (t._listsCacheLock)
             {
@@ -495,11 +508,9 @@ public partial class TransactionsViewModel : ViewModelBase
                     }
                 }
             }
-
-            await Task.CompletedTask;
         });
 
-        WeakReferenceMessenger.Default.Register<TransactionsViewModel, SubCategoriesMergedMessage>(this, async (t, m) =>
+        WeakReferenceMessenger.Default.Register<TransactionsViewModel, SubCategoriesMergedMessage>(this, static (t, m) =>
         {
             lock (t._listsCacheLock)
             {
@@ -511,20 +522,20 @@ public partial class TransactionsViewModel : ViewModelBase
             }
 
             t.InvalidateListsCache(categories: false, subCategories: true);
-            await t.RefreshTransactions(t._stateManager.GetMainState());
+            t.RunSafely(() => t.RefreshTransactions(t._stateManager.GetMainState()), "refresh after merge");
         });
 
-        WeakReferenceMessenger.Default.Register<TransactionsViewModel, TransactionChangedMessage>(this, async (t, _) =>
+        WeakReferenceMessenger.Default.Register<TransactionsViewModel, TransactionChangedMessage>(this, static (t, _) =>
         {
             // Теги подкатегорий и список недавних действий выводятся из транзакций.
             t.InvalidateListsCache(categories: false, subCategories: true);
             if (t._isRecentActionsVisible)
             {
-                await t.RefreshRecentTransactionsAsync();
+                t.RunSafely(t.RefreshRecentTransactionsAsync, "refresh recent transactions");
             }
         });
 
-        WeakReferenceMessenger.Default.Register<TransactionsViewModel, DatabaseChangedMessage>(this, async (t, _) =>
+        WeakReferenceMessenger.Default.Register<TransactionsViewModel, DatabaseChangedMessage>(this, static (t, _) =>
         {
             lock (t._listsCacheLock)
             {
@@ -541,9 +552,26 @@ public partial class TransactionsViewModel : ViewModelBase
             t.OnPropertyChanged(nameof(t.HasRecentTransactions));
             if (t._isRecentActionsVisible)
             {
-                await t.RefreshRecentTransactionsAsync();
+                t.RunSafely(t.RefreshRecentTransactionsAsync, "refresh recent transactions");
             }
         });
+    }
+
+    /// <summary>
+    /// Выполняет фоновую операцию из обработчика сообщения. Раньше здесь были
+    /// async void-лямбды: любое исключение из них валило приложение или молча
+    /// терялось, поэтому теперь ошибка пишется в журнал.
+    /// </summary>
+    private async void RunSafely(Func<Task> operation, string operationName)
+    {
+        try
+        {
+            await operation();
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Transactions: {Operation} failed", operationName);
+        }
     }
 
     /// <summary>Обновляет список недавно изменённых транзакций для вкладки действий.</summary>
@@ -647,6 +675,10 @@ public partial class TransactionsViewModel : ViewModelBase
         var result = await WeakReferenceMessenger.Default.Send(new ModelEditMessage<BaseTransactionViewModel>(transactionViewModel));
         if (result != null)
         {
+            // Результат приходит из обработчика закрытия окна: сохранение и
+            // пересборка списка выполняются следующим тиком диспетчера, а не
+            // внутри закрытия диалога.
+            await Task.Yield();
             await SaveTransaction(transaction, result);
         }
     }
@@ -769,6 +801,7 @@ public partial class TransactionsViewModel : ViewModelBase
         if (result != null)
         {
             transaction.Id = Guid.NewGuid();
+            await Task.Yield();
             await SaveTransaction(transaction, result);
         }
     }
@@ -963,6 +996,7 @@ public partial class TransactionsViewModel : ViewModelBase
         var result = await WeakReferenceMessenger.Default.Send(new ModelEditMessage<BaseTransactionViewModel>(transactionViewModel));
         if (result != null)
         {
+            await Task.Yield();
             await SaveTransaction(transaction, result);
         }
     }

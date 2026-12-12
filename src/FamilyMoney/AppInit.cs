@@ -4,6 +4,7 @@ using FamilyMoney.Services;
 using FamilyMoney.Sync;
 using FamilyMoney.Sync.Peer;
 using FamilyMoney.State;
+using FamilyMoney.Utils;
 using FamilyMoney.ViewModels;
 using FamilyMoney.ViewModels.Settings;
 using Microsoft.Extensions.Configuration;
@@ -42,6 +43,10 @@ public static class AppInit
                 builder.AddNLog(hostingContext.Configuration);
             })
             .Build();
+
+        // Необработанные исключения должны попадать в журнал: иначе «нажал и ничего»
+        // невозможно объяснить ни пользователю, ни по логу.
+        CrashReporter.Attach(GlobalHost.Services.GetService<ILoggerFactory>());
 
         return GlobalHost;
     }

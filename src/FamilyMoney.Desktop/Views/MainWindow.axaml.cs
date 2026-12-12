@@ -4,23 +4,33 @@ using Avalonia.Interactivity;
 using CommunityToolkit.Mvvm.Messaging;
 using FamilyMoney.Messages;
 using FamilyMoney.Services;
+using FamilyMoney.Utils;
 using FamilyMoney.ViewModels;
 using FamilyMoney.ViewModels.Settings;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using System;
+using System.Threading.Tasks;
 using System.Windows.Input;
 
 namespace FamilyMoney.Views;
 
 public partial class MainWindow : Window
 {
+    private readonly ILogger<MainWindow> _logger;
+
     public MainWindow()
     {
         InitializeComponent();
 
         if (Design.IsDesignMode)
         {
+            _logger = NullLogger<MainWindow>.Instance;
             return;
         }
+
+        _logger = AppInit.GlobalHost?.Services.GetService<ILogger<MainWindow>>() ?? NullLogger<MainWindow>.Instance;
 
         Opened += OnOpened;
         Closing += OnClosing;
@@ -29,40 +39,55 @@ public partial class MainWindow : Window
         AddHandler(KeyDownEvent, OnHotKeyDown, RoutingStrategies.Tunnel);
 
         WeakReferenceMessenger.Default.Register<MainWindow, ModelEditMessage<AccountViewModel>>(this, static (w, m) =>
-        {
-            var dialog = new AccountWindow { DataContext = m?.From };
-            m?.Reply(dialog.ShowDialog<AccountViewModel?>(w));
-        });
+            ShowModelDialog<AccountViewModel>(w, m, static vm => new AccountWindow { DataContext = vm }));
 
         WeakReferenceMessenger.Default.Register<MainWindow, ModelEditMessage<CustomPeriodViewModel>>(this, static (w, m) =>
-        {
-            var dialog = new CustomPeriodWindow { DataContext = m?.From };
-            m?.Reply(dialog.ShowDialog<CustomPeriodViewModel?>(w));
-        });
+            ShowModelDialog<CustomPeriodViewModel>(w, m, static vm => new CustomPeriodWindow { DataContext = vm }));
 
         WeakReferenceMessenger.Default.Register<MainWindow, ModelEditMessage<BaseCategoryViewModel>>(this, static (w, m) =>
-        {
-            var dialog = new CategoryWindow { DataContext = m?.From };
-            m?.Reply(dialog.ShowDialog<BaseCategoryViewModel?>(w));
-        });
+            ShowModelDialog<BaseCategoryViewModel>(w, m, static vm => new CategoryWindow { DataContext = vm }));
 
         WeakReferenceMessenger.Default.Register<MainWindow, ModelEditMessage<MergeSubCategoriesViewModel>>(this, static (w, m) =>
-        {
-            var dialog = new MergeSubCategoriesWindow { DataContext = m?.From };
-            m?.Reply(dialog.ShowDialog<MergeSubCategoriesViewModel?>(w));
-        });
+            ShowModelDialog<MergeSubCategoriesViewModel>(w, m, static vm => new MergeSubCategoriesWindow { DataContext = vm }));
 
         WeakReferenceMessenger.Default.Register<MainWindow, ModelEditMessage<BaseTransactionViewModel>>(this, static (w, m) =>
-        {
-            var dialog = new TransactionWindow { DataContext = m?.From };
-            m?.Reply(dialog.ShowDialog<BaseTransactionViewModel?>(w));
-        });
+            ShowModelDialog<BaseTransactionViewModel>(w, m, static vm => new TransactionWindow { DataContext = vm }));
 
         WeakReferenceMessenger.Default.Register<MainWindow, ModelEditMessage<DatabaseViewModel>>(this, static (w, m) =>
+            ShowModelDialog<DatabaseViewModel>(w, m, static vm => new DatabaseWindow { DataContext = vm }));
+    }
+
+    /// <summary>
+    /// Показывает модальный диалог и всегда отвечает на запрос ровно один раз.
+    /// </summary>
+    /// <remarks>
+    /// Если окно не удалось создать или показать, отправитель всё равно должен
+    /// получить ответ: иначе его команда навсегда останется «выполняющейся» и
+    /// кнопка перестанет реагировать. Ошибка при этом попадает в журнал.
+    /// </remarks>
+    private static void ShowModelDialog<TModel>(
+        MainWindow owner,
+        ModelEditMessage<TModel>? message,
+        Func<TModel, Window> createWindow)
+        where TModel : ViewModelBase
+    {
+        if (message?.From == null)
         {
-            var dialog = new DatabaseWindow { DataContext = m?.From };
-            m?.Reply(dialog.ShowDialog<DatabaseViewModel?>(w));
-        });
+            message?.Reply(Task.FromResult<TModel?>(null));
+            return;
+        }
+
+        try
+        {
+            var dialog = createWindow(message.From);
+            message.Reply(dialog.ShowDialog<TModel?>(owner));
+        }
+        catch (Exception ex)
+        {
+            owner._logger.LogError(ex, "Не удалось открыть диалог {Dialog}", typeof(TModel).Name);
+            CrashReporter.Report("Dialog", ex, typeof(TModel).Name);
+            message.Reply(Task.FromResult<TModel?>(null));
+        }
     }
 
     private void OnOpened(object? sender, EventArgs e)
