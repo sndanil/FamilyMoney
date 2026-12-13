@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\FamilyMoney\FamilyMoney.csproj" />
+    <ProjectReference Include="..\..\src\FamilyMoney.Updates\FamilyMoney.Updates.csproj" />
   </ItemGroup>
 
 </Project>

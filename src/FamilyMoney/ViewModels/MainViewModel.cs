@@ -126,6 +126,9 @@ public partial class MainViewModel : ViewModelBase
         // Снимок до обновления схемы: если миграция повредит файл, останется прежняя копия.
         _databaseBackup.BackupAll();
         MainInit();
+
+        // Проверка не блокирует запуск и сама решает, включена ли она.
+        _ = Settings.Update.CheckOnStartupAsync();
     }
 
     private void UpdateTitle()

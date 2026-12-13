@@ -462,6 +462,73 @@
 										</StackPanel>
 									</Border>
 								</StackPanel>
+
+								<StackPanel Spacing="8">
+									<TextBlock Text="ОБНОВЛЕНИЯ" Classes="SectionLabel" />
+
+									<Border Classes="SyncCard">
+										<Grid ColumnDefinitions="*,Auto">
+											<StackPanel Spacing="4">
+												<TextBlock Text="Версия приложения" FontWeight="SemiBold" />
+												<TextBlock Text="{Binding Update.CurrentVersionText}"
+														   Classes="Secondary"
+														   FontSize="12" />
+												<TextBlock Text="{Binding Update.Status}"
+														   Classes="Secondary"
+														   TextWrapping="Wrap" />
+												<TextBlock Text="{Binding Update.ReleaseNotes}"
+														   Classes="Secondary"
+														   FontSize="11"
+														   TextWrapping="Wrap"
+														   MaxHeight="90"
+														   IsVisible="{Binding Update.HasReleaseNotes}" />
+												<TextBlock Text="{Binding Update.ReleaseSizeText}"
+														   Classes="Secondary"
+														   FontSize="11"
+														   IsVisible="{Binding Update.IsUpdateAvailable}" />
+												<StackPanel Orientation="Horizontal"
+															Spacing="8"
+															Margin="0 4 0 0"
+															IsVisible="{Binding Update.IsUpdateAvailable}">
+													<Button Classes="Primary"
+															Content="Скачать и установить"
+															Command="{Binding Update.InstallCommand}"
+															IsVisible="{Binding Update.CanInstall}" />
+													<Button Classes="Primary"
+															Content="Открыть на GitHub"
+															Click="OnOpenReleaseClick" />
+													<Button Classes="Outline"
+															Content="Пропустить версию"
+															Command="{Binding Update.SkipVersionCommand}"
+															IsVisible="{Binding Update.CanSkip}" />
+													<Button Classes="Outline"
+															Content="Снять пропуск"
+															Command="{Binding Update.ClearSkippedCommand}"
+															IsVisible="{Binding Update.IsSkipped}" />
+												</StackPanel>
+												<ProgressBar Minimum="0"
+															 Maximum="100"
+															 Value="{Binding Update.ProgressValue}"
+															 IsVisible="{Binding Update.IsInstalling}" />
+												<TextBlock Text="{Binding Update.ProgressText}"
+														   Classes="Secondary"
+														   FontSize="11"
+														   IsVisible="{Binding Update.IsInstalling}" />
+											</StackPanel>
+
+											<StackPanel Grid.Column="1"
+														Spacing="6"
+														Margin="16 0 0 0"
+														VerticalAlignment="Center">
+												<Button Classes="Primary"
+														Content="Проверить обновления"
+														Command="{Binding Update.CheckCommand}" />
+												<CheckBox Content="Проверять при запуске"
+														  IsChecked="{Binding Update.CheckOnStartup, Mode=TwoWay}" />
+											</StackPanel>
+										</Grid>
+									</Border>
+								</StackPanel>
 							</StackPanel>
 						</ScrollViewer>
 

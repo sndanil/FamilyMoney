@@ -6,6 +6,7 @@ using FamilyMoney.Android.Services;
 using FamilyMoney.Configuration;
 using FamilyMoney.Navigation;
 using FamilyMoney.Services;
+using FamilyMoney.Updates;
 using FamilyMoney.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -47,6 +48,9 @@ public partial class App : Application
     private static void ConfigureServices(IServiceCollection services)
     {
         services.AddSingleton<MainViewHolder>();
+        services.AddSingleton<AndroidUpdateInstaller>();
+        services.AddSingleton<IUpdateInstaller>(sp =>
+            sp.GetRequiredService<AndroidUpdateInstaller>());
         services.AddSingleton<IQrScannerService, AndroidQrScannerService>();
         services.AddSingleton<ILocalNetworkPermissionService, AndroidLocalNetworkPermissionService>();
         services.AddSingleton<ISpeechToTextService, AndroidSpeechToTextService>();

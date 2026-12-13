@@ -6,6 +6,7 @@ using Android.Views;
 using AndroidX.Core.App;
 using AndroidX.Core.Content;
 using Avalonia.Android;
+using FamilyMoney.Android.Services;
 
 namespace FamilyMoney.Android;
 
@@ -31,6 +32,12 @@ public class MainActivity : AvaloniaMainActivity
     {
         Instance = this;
         base.OnCreate(savedInstanceState);
+    }
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+        AndroidUpdateInstaller.Instance?.ResumePendingInstall();
     }
 
     protected override void OnDestroy()

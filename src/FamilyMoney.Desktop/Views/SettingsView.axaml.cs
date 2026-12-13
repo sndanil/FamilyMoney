@@ -12,6 +12,18 @@ public partial class SettingsView : UserControl
         InitializeComponent();
     }
 
+    private async void OnOpenReleaseClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not SettingsViewModel settings
+            || string.IsNullOrWhiteSpace(settings.Update.ReleaseUrl)
+            || TopLevel.GetTopLevel(this) is not { } topLevel)
+        {
+            return;
+        }
+
+        await topLevel.Launcher.LaunchUriAsync(new Uri(settings.Update.ReleaseUrl));
+    }
+
     private async void OnPeerSyncClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not SettingsViewModel)

@@ -400,6 +400,8 @@ FodyWeavers.xsd
 # FamilyMoney — local secrets and signing (never commit)
 *.keystore
 **/fm.keystore
+manifest-private.key
+*.manifest-private.key
 **/FamilyMoney.Android.Signing.props
 Directory.Build.props.user
 **/appsettings.local.json

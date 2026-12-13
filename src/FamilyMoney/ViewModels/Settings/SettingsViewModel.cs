@@ -7,6 +7,7 @@ using FamilyMoney.Messages;
 using FamilyMoney.Services;
 using FamilyMoney.State;
 using FamilyMoney.Sync;
+using FamilyMoney.Updates;
 using FamilyMoney.Utils;
 using System;
 using System.Collections.ObjectModel;
@@ -86,6 +87,8 @@ public partial class SettingsViewModel : ViewModelBase
 
     public PeerSyncClientViewModel PeerSync { get; }
 
+    public UpdateViewModel Update { get; }
+
     public SettingsViewModel(
         IGlobalConfiguration configuration,
         IDatabaseBackup databaseBackup,
@@ -95,6 +98,9 @@ public partial class SettingsViewModel : ViewModelBase
         IRepository repository,
         LocalSyncStateStore localState,
         IAccountLocalSettingsStore accountLocalSettings,
+        IUpdateService updateService,
+        IUpdatePreferences updatePreferences,
+        IAppLifecycle appLifecycle,
         IQrScannerService? qrScanner = null,
         ILocalNetworkPermissionService? localNetworkPermission = null)
     {
@@ -105,6 +111,7 @@ public partial class SettingsViewModel : ViewModelBase
         _connectionTester = connectionTester;
         _qrScanner = qrScanner;
         _repository = repository;
+        Update = new UpdateViewModel(updateService, updatePreferences, appLifecycle);
         PeerSync = new PeerSyncClientViewModel(
             configuration,
             repository,
@@ -750,6 +757,12 @@ public partial class SettingsViewModel : ViewModelBase
             SelectedDatabaseIndex = selectedIndex,
             Transactions = root.Transactions,
             AccountsPaneWidth = root.AccountsPaneWidth,
+            WindowWidth = root.WindowWidth,
+            WindowHeight = root.WindowHeight,
+            WindowMaximized = root.WindowMaximized,
+            MobileSummaryMode = root.MobileSummaryMode,
+            RecentAppliedTransactionTags = root.RecentAppliedTransactionTags,
+            Updates = root.Updates ?? new FamilyMoney.Updates.UpdateConfiguration(),
             DepositWarningDays = NormalizeDepositWarningDays(DepositWarningDays),
         };
 
