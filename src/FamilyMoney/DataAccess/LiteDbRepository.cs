@@ -1152,27 +1152,44 @@ public class LiteDbRepository : IRepository
 
     public IEnumerable<SubCategoryLastSum> GetLastSumsBySubCategories(DateTime from, IEnumerable<Guid> subCategoryIds)
     {
+        var requestedIds = subCategoryIds.Distinct().ToHashSet();
+        if (requestedIds.Count == 0)
+        {
+            return [];
+        }
+
         using var db = OpenDatabase();
         var collection = db.GetCollection<Transaction>(nameof(Transaction));
 
-        var result = new List<SubCategoryLastSum>();
-        foreach (var subCategory in subCategoryIds.Distinct())
+        // Один проход по операциям вместо отдельного запроса и BeginTrans/Rollback
+        // на каждую подкатегорию. В Shared-режиме транзакция на каждую из сотен
+        // подкатегорий занимала секунды и задерживала открытие формы операции.
+        var rows = collection.Query()
+            .Where(t => t.Date >= from
+                && t.DeletedAt == null
+                && t.SubCategoryId != null)
+            .Select(t => new { t.SubCategoryId, t.Date, t.Sum, t.LastChange })
+            .ToList();
+
+        var latestBySubCategory = new Dictionary<Guid, (DateTime Date, DateTime LastChange, decimal Sum)>();
+        foreach (var row in rows)
         {
-            db.BeginTrans();
-            var query = collection.Query()
-                .Where(t => t.Date >= from && t.SubCategoryId == subCategory && t.DeletedAt == null)
-                .OrderByDescending(t => t.Date)
-                .Limit(1);
-            var transaction = query.FirstOrDefault();
-            if (transaction != null)
+            if (row.SubCategoryId is not Guid id || !requestedIds.Contains(id))
             {
-                result.Add(new(subCategory, transaction.Sum));
+                continue;
             }
 
-            db.Rollback();
+            if (!latestBySubCategory.TryGetValue(id, out var current)
+                || row.Date > current.Date
+                || (row.Date == current.Date && row.LastChange > current.LastChange))
+            {
+                latestBySubCategory[id] = (row.Date, row.LastChange, row.Sum);
+            }
         }
 
-        return result;
+        return latestBySubCategory
+            .Select(pair => new SubCategoryLastSum(pair.Key, pair.Value.Sum))
+            .ToList();
     }
 
     public IEnumerable<SubCategoryCommentSuggestions> GetCommentSuggestionsBySubCategories(DateTime from)

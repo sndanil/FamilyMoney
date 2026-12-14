@@ -104,6 +104,16 @@ public partial class MainWindow : Window
         {
             WindowState = WindowState.Maximized;
         }
+
+        // Прогреваем списки категорий и подкатегорий после первого кадра,
+        // чтобы первая новая операция открывалась без чтения этих данных.
+        _ = WarmUpTransactionDataAsync(viewModel);
+    }
+
+    private static async Task WarmUpTransactionDataAsync(MainViewModel viewModel)
+    {
+        await Task.Delay(300);
+        _ = viewModel.Transactions.WarmUpAsync();
     }
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)

@@ -56,6 +56,9 @@ public partial class TransactionsViewModel : ViewModelBase
     private readonly Dictionary<Type, List<BaseCategoryViewModel>> _categoryListsCache = [];
     private readonly Dictionary<Type, List<BaseSubCategoryViewModel>> _subCategoryListsCache = [];
     private Task? _warmUpTask;
+    private int _subCategoryListsRequestedVersion;
+    private int _subCategoryListsCompletedVersion;
+    private bool _subCategoryListsRefreshRunning;
 
     private readonly ObservableCollection<BaseTransactionsGroupViewModel> _selectedTransactionGroups = [];
 
@@ -528,7 +531,9 @@ public partial class TransactionsViewModel : ViewModelBase
         WeakReferenceMessenger.Default.Register<TransactionsViewModel, TransactionChangedMessage>(this, static (t, _) =>
         {
             // Теги подкатегорий и список недавних действий выводятся из транзакций.
-            t.InvalidateListsCache(categories: false, subCategories: true);
+            // Списки подкатегорий пересобираем в фоне, не мешая открытию формы
+            // следующей операции: до готовности используется прежний снимок.
+            t.RefreshSubCategoryListsInBackground();
             if (t._isRecentActionsVisible)
             {
                 t.RunSafely(t.RefreshRecentTransactionsAsync, "refresh recent transactions");
@@ -1585,6 +1590,21 @@ public partial class TransactionsViewModel : ViewModelBase
             }
         }
 
+        var result = BuildSubCategories<T, N, C>();
+
+        lock (_listsCacheLock)
+        {
+            _subCategoryListsCache[typeof(T)] = result;
+        }
+
+        return result;
+    }
+
+    private List<BaseSubCategoryViewModel> BuildSubCategories<T, N, C>()
+        where T : SubCategory
+        where N : BaseSubCategoryViewModel, new()
+        where C: BaseCategoryViewModel, new()
+    {
         var typedSubCategories = _repository.GetSubCategories().OfType<T>().ToList();
         var from = DateTime.Today.AddYears(-1);
         var subCategoriesBySums = _repository.GetLastSumsBySubCategories(from, typedSubCategories.Select(c => c.Id))
@@ -1607,12 +1627,113 @@ public partial class TransactionsViewModel : ViewModelBase
 
         var result = subCategories.Select(c => (BaseSubCategoryViewModel)c).ToList();
 
+        return result;
+    }
+
+    /// <summary>
+    /// Пересобирает кэш списков подкатегорий в фоне. Прежний снимок остаётся
+    /// доступен, пока новый не готов, поэтому открытие формы операции не ждёт
+    /// запросов к базе. Задачи не накапливаются: новый запрос во время сборки
+    /// приводит к одному повторному проходу после её окончания.
+    /// </summary>
+    private void RefreshSubCategoryListsInBackground()
+    {
         lock (_listsCacheLock)
         {
-            _subCategoryListsCache[typeof(T)] = result;
+            _subCategoryListsRequestedVersion++;
+            if (_subCategoryListsRefreshRunning)
+            {
+                return;
+            }
+
+            _subCategoryListsRefreshRunning = true;
         }
 
-        return result;
+        _ = Task.Run(RunSubCategoryListsRefreshLoop);
+    }
+
+    private void RunSubCategoryListsRefreshLoop()
+    {
+        try
+        {
+            while (true)
+            {
+                int version;
+                bool refreshDebet;
+                bool refreshCredit;
+                bool refreshTransfer;
+                lock (_listsCacheLock)
+                {
+                    if (_subCategoryListsCompletedVersion == _subCategoryListsRequestedVersion)
+                    {
+                        return;
+                    }
+
+                    version = _subCategoryListsCompletedVersion = _subCategoryListsRequestedVersion;
+                    refreshDebet = _subCategoryListsCache.ContainsKey(typeof(DebetSubCategory));
+                    refreshCredit = _subCategoryListsCache.ContainsKey(typeof(CreditSubCategory));
+                    refreshTransfer = _subCategoryListsCache.ContainsKey(typeof(TransferSubCategory));
+                }
+
+                try
+                {
+                    var debet = refreshDebet
+                        ? BuildSubCategories<DebetSubCategory, DebetSubCategoryViewModel, DebetCategoryViewModel>()
+                        : null;
+                    var credit = refreshCredit
+                        ? BuildSubCategories<CreditSubCategory, CreditSubCategoryViewModel, CreditCategoryViewModel>()
+                        : null;
+                    var transfer = refreshTransfer
+                        ? BuildSubCategories<TransferSubCategory, TransferSubCategoryViewModel, TransferCategoryViewModel>()
+                        : null;
+
+                    lock (_listsCacheLock)
+                    {
+                        if (version != _subCategoryListsRequestedVersion)
+                        {
+                            // Пока шла сборка, кэш уже успели сбросить или запросить заново.
+                            continue;
+                        }
+
+                        if (debet != null)
+                        {
+                            _subCategoryListsCache[typeof(DebetSubCategory)] = debet;
+                        }
+
+                        if (credit != null)
+                        {
+                            _subCategoryListsCache[typeof(CreditSubCategory)] = credit;
+                        }
+
+                        if (transfer != null)
+                        {
+                            _subCategoryListsCache[typeof(TransferSubCategory)] = transfer;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogError(ex, "Transactions: subcategory cache refresh failed");
+                    lock (_listsCacheLock)
+                    {
+                        if (version == _subCategoryListsRequestedVersion)
+                        {
+                            // Иначе цикл бесконечно повторял бы одну и ту же ошибку.
+                            _subCategoryListsCompletedVersion = _subCategoryListsRequestedVersion;
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Transactions: subcategory cache refresh failed");
+            lock (_listsCacheLock)
+            {
+                _subCategoryListsRefreshRunning = false;
+                _subCategoryListsCompletedVersion = _subCategoryListsRequestedVersion;
+            }
+        }
     }
 
     private void InvalidateListsCache(bool categories, bool subCategories)
@@ -1627,6 +1748,7 @@ public partial class TransactionsViewModel : ViewModelBase
             if (subCategories)
             {
                 _subCategoryListsCache.Clear();
+                _subCategoryListsRequestedVersion++;
             }
         }
     }
