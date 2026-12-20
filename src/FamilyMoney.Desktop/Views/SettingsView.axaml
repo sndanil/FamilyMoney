@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -162,8 +162,119 @@
 		</Style>
 	</UserControl.Styles>
 
-	<Grid Margin="24" RowDefinitions="Auto,Auto,*">
+	<Grid Margin="24" RowDefinitions="Auto,Auto,Auto,*">
 		<Grid ColumnDefinitions="*,Auto">
+			<StackPanel Spacing="4">
+				<TextBlock Text="Параметры" Classes="PageTitle" />
+				<TextBlock Text="Обновления приложения, вкладки и иконки" Classes="PageSubtitle" />
+			</StackPanel>
+		</Grid>
+
+		<Grid Grid.Row="1" ColumnDefinitions="*,16,*" Margin="0 18 0 0">
+			<Border Classes="Card" Padding="18 12">
+				<StackPanel Spacing="12">
+					<Grid ColumnDefinitions="*,Auto">
+						<StackPanel Spacing="2" VerticalAlignment="Center">
+							<TextBlock Text="Вклады" FontWeight="SemiBold" />
+							<TextBlock Classes="PageSubtitle"
+									   TextWrapping="Wrap"
+									   Text="За сколько дней до даты окончания подсвечивать вклад в списке счетов" />
+						</StackPanel>
+						<NumericUpDown Grid.Column="1"
+									   Width="120"
+									   Margin="16 0 0 0"
+									   VerticalAlignment="Center"
+									   Minimum="0"
+									   Maximum="3650"
+									   Increment="1"
+									   FormatString="0"
+									   Value="{Binding DepositWarningDays}" />
+					</Grid>
+					<Border Height="1" Background="{DynamicResource LikeGridLinesBrush}" />
+					<Grid ColumnDefinitions="*,Auto">
+						<StackPanel Spacing="2" VerticalAlignment="Center">
+							<TextBlock Text="Иконки по названиям" FontWeight="SemiBold" />
+							<TextBlock Classes="PageSubtitle"
+									   TextWrapping="Wrap"
+									   Text="{Binding IconSuggestionsStatus}" />
+						</StackPanel>
+						<Button Grid.Column="1"
+								Classes="Secondary"
+								Content="Подставить"
+								Margin="16 0 0 0"
+								Command="{Binding SuggestIconsCommand}"
+								VerticalAlignment="Center" />
+					</Grid>
+				</StackPanel>
+			</Border>
+
+			<Border Grid.Column="2" Classes="SyncCard" Padding="18 12">
+				<Grid ColumnDefinitions="*,Auto">
+					<StackPanel Spacing="4">
+						<TextBlock Text="Обновления приложения" FontWeight="SemiBold" />
+						<TextBlock Text="{Binding Update.CurrentVersionText}"
+								   Classes="Secondary"
+								   FontSize="12" />
+						<TextBlock Text="{Binding Update.Status}"
+								   Classes="Secondary"
+								   TextWrapping="Wrap" />
+						<TextBlock Text="{Binding Update.ReleaseNotes}"
+								   Classes="Secondary"
+								   FontSize="11"
+								   TextWrapping="Wrap"
+								   MaxHeight="90"
+								   IsVisible="{Binding Update.HasReleaseNotes}" />
+						<TextBlock Text="{Binding Update.ReleaseSizeText}"
+								   Classes="Secondary"
+								   FontSize="11"
+								   IsVisible="{Binding Update.IsUpdateAvailable}" />
+						<WrapPanel Margin="0 4 0 0"
+								   IsVisible="{Binding Update.IsUpdateAvailable}">
+							<Button Classes="Primary"
+									Content="Скачать и установить"
+									Margin="0 0 8 6"
+									Command="{Binding Update.InstallCommand}"
+									IsVisible="{Binding Update.CanInstall}" />
+							<Button Classes="Primary"
+									Content="Открыть на GitHub"
+									Margin="0 0 8 6"
+									Click="OnOpenReleaseClick" />
+							<Button Classes="Outline"
+									Content="Пропустить версию"
+									Margin="0 0 8 6"
+									Command="{Binding Update.SkipVersionCommand}"
+									IsVisible="{Binding Update.CanSkip}" />
+							<Button Classes="Outline"
+									Content="Снять пропуск"
+									Margin="0 0 8 6"
+									Command="{Binding Update.ClearSkippedCommand}"
+									IsVisible="{Binding Update.IsSkipped}" />
+						</WrapPanel>
+						<ProgressBar Minimum="0"
+									 Maximum="100"
+									 Value="{Binding Update.ProgressValue}"
+									 IsVisible="{Binding Update.IsInstalling}" />
+						<TextBlock Text="{Binding Update.ProgressText}"
+								   Classes="Secondary"
+								   FontSize="11"
+								   IsVisible="{Binding Update.IsInstalling}" />
+					</StackPanel>
+
+					<StackPanel Grid.Column="1"
+								Spacing="6"
+								Margin="16 0 0 0"
+								VerticalAlignment="Center">
+						<Button Classes="Primary"
+								Content="Проверить обновления"
+								Command="{Binding Update.CheckCommand}" />
+						<CheckBox Content="Проверять при запуске"
+								  IsChecked="{Binding Update.CheckOnStartup, Mode=TwoWay}" />
+					</StackPanel>
+				</Grid>
+			</Border>
+		</Grid>
+
+		<Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0 18 0 0">
 			<StackPanel Spacing="4">
 				<TextBlock Text="Базы данных" Classes="PageTitle" />
 				<TextBlock Text="Локальные базы и синхронизация" Classes="PageSubtitle" />
@@ -180,44 +291,7 @@
 			</Button>
 		</Grid>
 
-		<Border Grid.Row="1" Classes="Card" Margin="0 18 0 0" Padding="18 12">
-			<StackPanel Spacing="12">
-				<Grid ColumnDefinitions="*,Auto">
-					<StackPanel Spacing="2" VerticalAlignment="Center">
-						<TextBlock Text="Вклады" FontWeight="SemiBold" />
-						<TextBlock Classes="PageSubtitle"
-								   TextWrapping="Wrap"
-								   Text="За сколько дней до даты окончания подсвечивать вклад в списке счетов" />
-					</StackPanel>
-					<NumericUpDown Grid.Column="1"
-								   Width="120"
-								   Margin="16 0 0 0"
-								   VerticalAlignment="Center"
-								   Minimum="0"
-								   Maximum="3650"
-								   Increment="1"
-								   FormatString="0"
-								   Value="{Binding DepositWarningDays}" />
-				</Grid>
-				<Border Height="1" Background="{DynamicResource LikeGridLinesBrush}" />
-				<Grid ColumnDefinitions="*,Auto">
-					<StackPanel Spacing="2" VerticalAlignment="Center">
-						<TextBlock Text="Иконки по названиям" FontWeight="SemiBold" />
-						<TextBlock Classes="PageSubtitle"
-								   TextWrapping="Wrap"
-								   Text="{Binding IconSuggestionsStatus}" />
-					</StackPanel>
-					<Button Grid.Column="1"
-							Classes="Secondary"
-							Content="Подставить"
-							Margin="16 0 0 0"
-							Command="{Binding SuggestIconsCommand}"
-							VerticalAlignment="Center" />
-				</Grid>
-			</StackPanel>
-		</Border>
-
-		<Grid Grid.Row="2" ColumnDefinitions="340,16,*" Margin="0 12 0 0">
+		<Grid Grid.Row="3" ColumnDefinitions="340,16,*" Margin="0 12 0 0">
 			<!-- Список баз -->
 			<Border Classes="Card">
 				<Grid RowDefinitions="Auto,*">
@@ -463,72 +537,6 @@
 									</Border>
 								</StackPanel>
 
-								<StackPanel Spacing="8">
-									<TextBlock Text="ОБНОВЛЕНИЯ" Classes="SectionLabel" />
-
-									<Border Classes="SyncCard">
-										<Grid ColumnDefinitions="*,Auto">
-											<StackPanel Spacing="4">
-												<TextBlock Text="Версия приложения" FontWeight="SemiBold" />
-												<TextBlock Text="{Binding Update.CurrentVersionText}"
-														   Classes="Secondary"
-														   FontSize="12" />
-												<TextBlock Text="{Binding Update.Status}"
-														   Classes="Secondary"
-														   TextWrapping="Wrap" />
-												<TextBlock Text="{Binding Update.ReleaseNotes}"
-														   Classes="Secondary"
-														   FontSize="11"
-														   TextWrapping="Wrap"
-														   MaxHeight="90"
-														   IsVisible="{Binding Update.HasReleaseNotes}" />
-												<TextBlock Text="{Binding Update.ReleaseSizeText}"
-														   Classes="Secondary"
-														   FontSize="11"
-														   IsVisible="{Binding Update.IsUpdateAvailable}" />
-												<StackPanel Orientation="Horizontal"
-															Spacing="8"
-															Margin="0 4 0 0"
-															IsVisible="{Binding Update.IsUpdateAvailable}">
-													<Button Classes="Primary"
-															Content="Скачать и установить"
-															Command="{Binding Update.InstallCommand}"
-															IsVisible="{Binding Update.CanInstall}" />
-													<Button Classes="Primary"
-															Content="Открыть на GitHub"
-															Click="OnOpenReleaseClick" />
-													<Button Classes="Outline"
-															Content="Пропустить версию"
-															Command="{Binding Update.SkipVersionCommand}"
-															IsVisible="{Binding Update.CanSkip}" />
-													<Button Classes="Outline"
-															Content="Снять пропуск"
-															Command="{Binding Update.ClearSkippedCommand}"
-															IsVisible="{Binding Update.IsSkipped}" />
-												</StackPanel>
-												<ProgressBar Minimum="0"
-															 Maximum="100"
-															 Value="{Binding Update.ProgressValue}"
-															 IsVisible="{Binding Update.IsInstalling}" />
-												<TextBlock Text="{Binding Update.ProgressText}"
-														   Classes="Secondary"
-														   FontSize="11"
-														   IsVisible="{Binding Update.IsInstalling}" />
-											</StackPanel>
-
-											<StackPanel Grid.Column="1"
-														Spacing="6"
-														Margin="16 0 0 0"
-														VerticalAlignment="Center">
-												<Button Classes="Primary"
-														Content="Проверить обновления"
-														Command="{Binding Update.CheckCommand}" />
-												<CheckBox Content="Проверять при запуске"
-														  IsChecked="{Binding Update.CheckOnStartup, Mode=TwoWay}" />
-											</StackPanel>
-										</Grid>
-									</Border>
-								</StackPanel>
 							</StackPanel>
 						</ScrollViewer>
 
