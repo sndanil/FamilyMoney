@@ -1,6 +1,5 @@
 using FamilyMoney.Utils;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace FamilyMoney.Configuration;
 
@@ -26,12 +25,8 @@ public sealed class DatabaseQrPayload
 
     public int MaxBackups { get; set; } = 10;
 
-    /// <summary>Провайдер и несекретные параметры синхронизации.</summary>
+    /// <summary>Провайдер и параметры синхронизации.</summary>
     public SyncStorageConfiguration? Sync { get; set; }
-
-    /// <summary>Старый формат (v1). Читается только для совместимости.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public S3StorageConfiguration? S3 { get; set; }
 
     /// <summary>
     /// Собирает payload. Секреты попадают в QR только по явному запросу:
@@ -51,18 +46,12 @@ public sealed class DatabaseQrPayload
             BackupsFolder = config.BackupsFolder,
             MaxBackups = config.MaxBackups,
             Sync = CreatePortable(sync, includeSecrets),
-            // Старые мобильные версии читают только S3. При явной передаче
-            // секретов дублируем блок, чтобы ими можно было настроить телефон.
-            S3 = includeSecrets && sync.Provider == SyncProvider.S3 ? sync.S3 : null,
         };
     }
 
     public DatabaseConfiguration ToConfiguration()
     {
-        var sync = Sync ?? ConvertLegacyS3();
-        var s3 = sync.Provider == SyncProvider.S3
-            ? sync.S3
-            : new S3StorageConfiguration();
+        var sync = Sync ?? new SyncStorageConfiguration();
 
         return new DatabaseConfiguration
         {
@@ -72,7 +61,6 @@ public sealed class DatabaseQrPayload
             BackupsFolder = string.IsNullOrWhiteSpace(BackupsFolder) ? "Backups" : BackupsFolder,
             MaxBackups = MaxBackups,
             Sync = sync,
-            S3 = s3,
         };
     }
 
@@ -96,17 +84,6 @@ public sealed class DatabaseQrPayload
         {
             return null;
         }
-    }
-
-    private SyncStorageConfiguration ConvertLegacyS3()
-    {
-        var legacy = S3 ?? new S3StorageConfiguration();
-        return new SyncStorageConfiguration
-        {
-            Provider = SyncProvider.S3,
-            Enabled = legacy.Enabled,
-            S3 = legacy,
-        };
     }
 
     private static SyncStorageConfiguration CreatePortable(

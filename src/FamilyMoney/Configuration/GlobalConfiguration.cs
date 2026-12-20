@@ -101,23 +101,6 @@ public sealed class GlobalConfiguration : IGlobalConfiguration
 
     public void Save(RootConfiguration configuration)
     {
-        // Старые версии приложения читают только S3. Держим это поле
-        // синхронизированным с новым блоком Sync.
-        foreach (var database in configuration.Databases)
-        {
-            if (database == null)
-            {
-                continue;
-            }
-
-            var sync = database.GetSyncConfiguration();
-            var s3 = sync.Provider == SyncProvider.S3
-                ? sync.S3
-                : new S3StorageConfiguration();
-            s3.Enabled = sync.Provider == SyncProvider.S3 && sync.Enabled;
-            database.S3 = s3;
-        }
-
         var folder = Path.GetDirectoryName(UserSettingsPath);
         if (!string.IsNullOrEmpty(folder))
         {

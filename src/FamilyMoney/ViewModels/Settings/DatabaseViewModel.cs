@@ -181,9 +181,6 @@ public partial class DatabaseViewModel : ViewModelBase
             BackupsFolder = BackupsFolder.Trim(),
             MaxBackups = MaxBackups,
             Sync = sync,
-            S3 = sync.Provider == SyncProvider.S3
-                ? sync.S3
-                : new S3StorageConfiguration(),
         };
     }
 

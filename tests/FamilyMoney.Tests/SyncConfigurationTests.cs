@@ -1,7 +1,9 @@
 using FamilyMoney.Configuration;
 using FamilyMoney.Sync;
+using FamilyMoney.Utils;
 using FamilyMoney.ViewModels.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
+using System.Text.Json;
 using Xunit;
 
 namespace FamilyMoney.Tests;
@@ -27,25 +29,31 @@ public sealed class SyncConfigurationTests : IDisposable
     }
 
     [Fact]
-    public void LegacyS3Configuration_IsMigratedToSyncProvider()
+    public void DatabaseConfiguration_SerializesOnlyNestedS3()
     {
         var database = new DatabaseConfiguration
         {
-            S3 = new S3StorageConfiguration
+            Name = "Nested S3",
+            Sync = new SyncStorageConfiguration
             {
-                Enabled = true,
-                Bucket = "bucket",
-                AccessKey = "access",
-                SecretKey = "secret",
+                Provider = SyncProvider.S3,
+                S3 = new S3StorageConfiguration
+                {
+                    Bucket = "bucket",
+                    AccessKey = "access",
+                    SecretKey = "secret",
+                },
             },
         };
 
-        var sync = database.GetSyncConfiguration();
+        var json = JsonSerializer.Serialize(database, JsonDefaults.Indented);
+        using var document = JsonDocument.Parse(json);
 
-        Assert.Equal(SyncProvider.S3, sync.Provider);
-        Assert.True(sync.Enabled);
-        Assert.Same(database.S3, sync.S3);
-        Assert.True(sync.IsConfigured);
+        Assert.False(document.RootElement.TryGetProperty("S3", out _));
+        Assert.True(document.RootElement
+            .GetProperty("Sync")
+            .TryGetProperty("S3", out var nested));
+        Assert.Equal("bucket", nested.GetProperty("Bucket").GetString());
     }
 
     [Fact]
@@ -144,25 +152,6 @@ public sealed class SyncConfigurationTests : IDisposable
         Assert.Contains("webdav-app-password", json);
         var restored = DatabaseQrPayload.TryParse(json)!.ToConfiguration();
         Assert.Equal("webdav-app-password", restored.Sync!.WebDav.Password);
-    }
-
-    [Fact]
-    public void LegacyQrPayload_StillRestoresS3Settings()
-    {
-        const string json =
-            "{\"App\":\"familymoney\",\"Version\":1,\"Name\":\"Legacy\"," +
-            "\"S3\":{\"Enabled\":true,\"Bucket\":\"bucket\"," +
-            "\"AccessKey\":\"access\",\"SecretKey\":\"secret\"}}";
-
-        var payload = DatabaseQrPayload.TryParse(json);
-        Assert.NotNull(payload);
-
-        var database = payload!.ToConfiguration();
-        var sync = database.GetSyncConfiguration();
-
-        Assert.Equal(SyncProvider.S3, sync.Provider);
-        Assert.True(sync.Enabled);
-        Assert.Equal("secret", sync.S3.SecretKey);
     }
 
     [Fact]
@@ -325,7 +314,7 @@ public sealed class SyncConfigurationTests : IDisposable
         Assert.Equal("https://webdav.cloud.mail.ru", restored.Sync.WebDav.Url);
         Assert.Equal("family@example.com", restored.Sync.WebDav.UserName);
         Assert.Equal("password", restored.Sync.WebDav.Password);
-        Assert.False(restored.S3.Enabled);
+        Assert.False(restored.Sync.S3.Enabled);
     }
 
     [Fact]

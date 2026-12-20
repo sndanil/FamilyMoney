@@ -6,6 +6,13 @@ public sealed class LocalSyncState
 
     public string DeviceId { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Идентификатор хранилища (провайдер + endpoint/bucket/каталог), с которым
+    /// связано состояние. При смене хранилища позиции журналов сбрасываются,
+    /// а локальная база сохраняется.
+    /// </summary>
+    public string? StorageIdentity { get; set; }
+
     public long PublishedRevision { get; set; }
 
     public long AppliedRevision { get; set; }

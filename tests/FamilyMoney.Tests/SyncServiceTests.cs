@@ -477,6 +477,75 @@ public sealed class SyncServiceTests : IDisposable
         Assert.Equal(1, LoadState(device).LegacyAppliedRevision);
     }
 
+    [Fact]
+    public async Task StorageChange_ResetsSyncStateAndReplaysFirstDelta()
+    {
+        var oldStore = new FakeSyncStore();
+        var device = CreateDevice(oldStore, "storage-change");
+        var oldAccount = NewAccount("Старая запись");
+        device.Repository.Entities.Add(ToOutbox(oldAccount));
+        await device.Service.SyncAsync();
+
+        var oldState = LoadState(device);
+        Assert.Equal(1, oldState.AppliedByDevice[device.StateStore.DeviceId]);
+        Assert.False(string.IsNullOrWhiteSpace(oldState.StorageIdentity));
+
+        var newStore = new FakeSyncStore();
+        device.Database.Sync.S3.Bucket = "new-bucket";
+        var newService = new SyncService(
+            new FakeConfiguration(device.Database),
+            device.Repository,
+            new FakeStoreFactory(newStore),
+            device.StateStore,
+            new SyncImageSynchronizer(
+                device.Repository,
+                NullLogger<SyncImageSynchronizer>.Instance),
+            NullLogger<SyncService>.Instance);
+
+        var moved = await newService.SyncAsync();
+
+        Assert.True(moved.Success, moved.Message);
+        var resetState = LoadState(device);
+        Assert.Empty(resetState.AppliedByDevice);
+        Assert.Equal(0, resetState.PublishedRevision);
+        Assert.Equal(0, resetState.AppliedRevision);
+        Assert.True(resetState.LegacyMigrated);
+        Assert.True(await HasSnapshotAsync(newStore, device.Database));
+
+        var newAccount = NewAccount("После смены хранилища");
+        device.Repository.Entities.Add(ToOutbox(newAccount));
+        var afterChange = await newService.SyncAsync();
+
+        Assert.True(afterChange.Success, afterChange.Message);
+        var manifest = ReadDeviceManifest(newStore, device.Database, device.StateStore.DeviceId);
+        Assert.Equal(1, manifest.LastSequence);
+        Assert.Equal(1, LoadState(device).AppliedByDevice[device.StateStore.DeviceId]);
+    }
+
+    [Fact]
+    public async Task PullJournals_ReplaysFromStartWhenAppliedPositionIsAhead()
+    {
+        var store = new FakeSyncStore();
+        var device = CreateDevice(store, "replay-ahead");
+        var account = NewAccount("Повтор после отката");
+        await SeedDeviceJournalAsync(
+            store,
+            device.Database,
+            "remote",
+            1,
+            Delta("remote", 1, account));
+
+        var state = LoadState(device);
+        state.AppliedByDevice["remote"] = 5;
+        device.StateStore.Save(state);
+
+        var result = await device.Service.SyncAsync();
+
+        Assert.True(result.Success, result.Message);
+        Assert.True(device.Repository.Applied.ContainsKey(account.Id));
+        Assert.Equal(1, LoadState(device).AppliedByDevice["remote"]);
+    }
+
     private Device CreateDevice(FakeSyncStore store, string name)
     {
         var home = Path.Combine(_root, name);

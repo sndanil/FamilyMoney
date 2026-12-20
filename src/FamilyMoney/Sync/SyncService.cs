@@ -81,6 +81,20 @@ public sealed class SyncService : ISyncService
             var state = _stateStore.Load(database.SyncId, _deviceId);
             state.AppliedByDevice ??= new Dictionary<string, long>(StringComparer.Ordinal);
 
+            var storageIdentity = BuildStorageIdentity(database);
+            if (!string.IsNullOrWhiteSpace(storageIdentity)
+                && !string.IsNullOrWhiteSpace(state.StorageIdentity)
+                && !string.Equals(state.StorageIdentity, storageIdentity, StringComparison.Ordinal))
+            {
+                ResetForStorageChange(state, storageIdentity);
+                _stateStore.Save(state);
+            }
+
+            if (string.IsNullOrWhiteSpace(state.StorageIdentity))
+            {
+                state.StorageIdentity = storageIdentity;
+            }
+
             if (!state.LegacyMigrated
                 && state.LegacyAppliedRevision == 0
                 && state.AppliedRevision > 0)
@@ -308,10 +322,11 @@ public sealed class SyncService : ISyncService
             if (applied > manifest.LastSequence)
             {
                 _logger.LogWarning(
-                    "Device {DeviceId} journal moved backwards; resetting local position",
+                    "Device {DeviceId} journal moved backwards; replaying from the start",
                     manifest.DeviceId);
-                applied = manifest.LastSequence;
-                state.AppliedByDevice[manifest.DeviceId] = applied;
+                applied = 0;
+                state.AppliedByDevice[manifest.DeviceId] = 0;
+                UpdateAggregate(state);
             }
 
             for (var sequence = applied + 1; sequence <= manifest.LastSequence; sequence++)
@@ -898,6 +913,67 @@ public sealed class SyncService : ISyncService
 
         var json = JsonSerializer.Serialize(new { entities, images }, JsonDefaults.Compact);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
+    }
+
+    private static string BuildStorageIdentity(DatabaseConfiguration database)
+    {
+        var sync = database.GetSyncConfiguration();
+        return sync.Provider switch
+        {
+            SyncProvider.S3 =>
+                $"s3|{NormalizeEndpoint(sync.S3.ServiceUrl)}|{sync.S3.Bucket.Trim()}|{sync.S3.Region.Trim().ToLowerInvariant()}|{sync.S3.ForcePathStyle}",
+            SyncProvider.WebDav =>
+                $"webdav|{NormalizeEndpoint(sync.WebDav.Url)}|{sync.WebDav.UserName.Trim()}",
+            SyncProvider.Folder => $"folder|{NormalizeFolder(sync.Folder.Path)}",
+            _ => string.Empty,
+        };
+    }
+
+    private static string NormalizeEndpoint(string? value) =>
+        (value ?? string.Empty).Trim().TrimEnd('/').ToLowerInvariant();
+
+    private static string NormalizeFolder(string? value)
+    {
+        var path = (value ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return string.Empty;
+        }
+
+        if (!Path.IsPathRooted(path))
+        {
+            path = Path.Combine(GlobalConfiguration.HomeFolder, path);
+        }
+
+        try
+        {
+            var full = Path.GetFullPath(path);
+            return OperatingSystem.IsWindows() ? full.ToLowerInvariant() : full;
+        }
+        catch (Exception)
+        {
+            return path;
+        }
+    }
+
+    private void ResetForStorageChange(LocalSyncState state, string storageIdentity)
+    {
+        var previous = state.StorageIdentity;
+        state.AppliedByDevice.Clear();
+        state.PublishedRevision = 0;
+        state.AppliedRevision = 0;
+        state.LegacyAppliedRevision = 0;
+        state.LegacyMigrated = false;
+        state.LastSnapshotOwnSequence = 0;
+        state.PendingOperationId = null;
+        state.PendingOperationHash = null;
+        state.StorageIdentity = storageIdentity;
+
+        _logger.LogWarning(
+            "Sync storage changed from {PreviousStorage} to {Storage}; " +
+            "local sync state was reset, local database is kept",
+            previous,
+            storageIdentity);
     }
 
     private static void UpdateAggregate(LocalSyncState state)

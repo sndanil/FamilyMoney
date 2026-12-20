@@ -455,7 +455,6 @@ public partial class SettingsViewModel : ViewModelBase
                     }
                 }
 
-                incoming.S3 = sync.S3;
                 break;
             case SyncProvider.WebDav:
                 var sameAccount =
