@@ -68,14 +68,9 @@ public sealed class S3SyncObjectStore : ISyncObjectStore
         SyncWriteCondition condition,
         CancellationToken cancellationToken = default)
     {
-        if (!condition.IsConditional)
-        {
-            using var storage = CreateBlobStorage(_configuration);
-            await storage.WriteTextAsync(key, content, cancellationToken: cancellationToken);
-            _logger.LogDebug("Uploaded S3 object {Key}", key);
-            return;
-        }
-
+        // Garage не поддерживает AWS chunked payload signatures и отклоняет
+        // такие PUT с "Invalid payload signature". Все записи идут обычным
+        // подписанным payload без chunk encoding.
         try
         {
             using var client = CreateS3Client(_configuration);
@@ -85,6 +80,7 @@ public sealed class S3SyncObjectStore : ISyncObjectStore
                 Key = key,
                 ContentBody = content,
                 ContentType = "application/json; charset=utf-8",
+                UseChunkEncoding = false,
             };
 
             if (condition.IfNoneMatch)
@@ -97,13 +93,16 @@ public sealed class S3SyncObjectStore : ISyncObjectStore
             }
 
             await client.PutObjectAsync(request, cancellationToken);
-            _logger.LogDebug("Uploaded S3 object {Key} with condition", key);
+            _logger.LogDebug(
+                "Uploaded S3 object {Key}{Condition}",
+                key,
+                condition.IsConditional ? " with condition" : string.Empty);
         }
-        catch (AmazonS3Exception ex) when (IsPreconditionFailure(ex))
+        catch (AmazonS3Exception ex) when (condition.IsConditional && IsPreconditionFailure(ex))
         {
             throw new SyncConflictException($"Объект {key} уже изменён другим устройством.");
         }
-        catch (AmazonS3Exception ex) when (IsNotSupported(ex))
+        catch (AmazonS3Exception ex) when (condition.IsConditional && IsNotSupported(ex))
         {
             throw new SyncWriteNotSupportedException(
                 $"Хранилище не поддерживает условную запись объекта {key}.");
@@ -112,8 +111,16 @@ public sealed class S3SyncObjectStore : ISyncObjectStore
 
     public async Task UploadFileAsync(string key, string localFilePath, CancellationToken cancellationToken = default)
     {
-        using var storage = CreateBlobStorage(_configuration);
-        await storage.WriteFileAsync(key, localFilePath, cancellationToken);
+        using var client = CreateS3Client(_configuration);
+        var request = new PutObjectRequest
+        {
+            BucketName = _configuration.Bucket,
+            Key = key,
+            FilePath = localFilePath,
+            UseChunkEncoding = false,
+        };
+
+        await client.PutObjectAsync(request, cancellationToken);
         _logger.LogDebug("Uploaded S3 file {Key}", key);
     }
 
@@ -137,8 +144,22 @@ public sealed class S3SyncObjectStore : ISyncObjectStore
 
     public async Task UploadStreamAsync(string key, Stream stream, string fileName, CancellationToken cancellationToken = default)
     {
-        using var storage = CreateBlobStorage(_configuration);
-        await storage.WriteAsync(key, stream, cancellationToken: cancellationToken);
+        using var client = CreateS3Client(_configuration);
+        var request = new PutObjectRequest
+        {
+            BucketName = _configuration.Bucket,
+            Key = key,
+            InputStream = stream,
+            ContentType = "application/octet-stream",
+            UseChunkEncoding = false,
+        };
+
+        if (stream.CanSeek)
+        {
+            request.Headers.ContentLength = stream.Length - stream.Position;
+        }
+
+        await client.PutObjectAsync(request, cancellationToken);
         _logger.LogDebug("Uploaded S3 stream {Key}", key);
     }
 
@@ -180,6 +201,9 @@ public sealed class S3SyncObjectStore : ISyncObjectStore
         var config = new AmazonS3Config
         {
             ForcePathStyle = configuration.ForcePathStyle,
+            // Без этого AWS SDK 4 добавляет checksum trailer, который Garage
+            // также не принимает.
+            RequestChecksumCalculation = RequestChecksumCalculation.WHEN_REQUIRED,
         };
 
         if (!string.IsNullOrWhiteSpace(configuration.ServiceUrl))
@@ -206,6 +230,8 @@ public sealed class S3SyncObjectStore : ISyncObjectStore
         var config = new AmazonS3Config
         {
             ForcePathStyle = configuration.ForcePathStyle,
+            // Garage совместим с обычным SigV4 payload без checksum trailer.
+            RequestChecksumCalculation = RequestChecksumCalculation.WHEN_REQUIRED,
         };
 
         if (!string.IsNullOrWhiteSpace(configuration.ServiceUrl))
