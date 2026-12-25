@@ -126,6 +126,7 @@ public static class AppInit
             Path.Combine(GlobalConfiguration.HomeFolder, "updates")));
         services.AddSingleton(sp => GitHubReleaseClient.Create(
             sp.GetService<ILogger<GitHubReleaseClient>>()));
+        services.AddSingleton<IUpdateDownloader, HttpUpdateDownloader>();
         services.AddSingleton<IUpdateService, UpdateService>();
         services.AddSingleton<IUpdateInstaller, NullUpdateInstaller>();
         services.AddSingleton<IAppLifecycle, NullAppLifecycle>();

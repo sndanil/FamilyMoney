@@ -116,6 +116,47 @@ public sealed class UpdateViewModelTests
         Assert.True(lifecycle.ExitRequested);
     }
 
+    [Fact]
+    public async Task ResumePendingDownload_ContinuesAndInstalls()
+    {
+        var pending = new UpdateInfo(
+            "0.261225.1",
+            "v0.261225.1",
+            DateTimeOffset.UtcNow,
+            "Заметки",
+            "https://github.com/sndanil/FamilyMoney/releases/tag/v0.261225.1",
+            new UpdateAsset
+            {
+                Asset = "FamilyMoney.Android.apk",
+                Size = 1024,
+                Sha256 = "abc",
+                VersionCode = 219999999,
+            },
+            "https://example.test/app.apk",
+            "android",
+            HasManifest: true);
+        var service = new FakeUpdateService
+        {
+            CurrentVersion = new BuildInfo("0.261220.57", "stable", null),
+            CanSelfUpdate = true,
+            PendingUpdate = pending,
+            Result = new UpdateCheckResult(
+                UpdateCheckStatus.Throttled,
+                "Проверено недавно."),
+            InstallResult = new InstallResult(
+                InstallStatus.UserActionPending,
+                "Подтвердите установку."),
+        };
+        var viewModel = new UpdateViewModel(service, new FakeUpdatePreferences());
+
+        await viewModel.ResumePendingDownloadAsync();
+
+        Assert.True(viewModel.IsUpdateAvailable);
+        Assert.Equal("0.261225.1", viewModel.LatestVersionText);
+        Assert.Equal(1, service.DownloadCalls);
+        Assert.Equal(1, service.InstallCalls);
+    }
+
     private sealed class FakeLifecycle : IAppLifecycle
     {
         public bool ExitRequested { get; private set; }
@@ -136,6 +177,8 @@ public sealed class UpdateViewModelTests
 
         public InstallResult InstallResult { get; init; } =
             new(InstallStatus.Success, "Установлено.");
+
+        public UpdateInfo? PendingUpdate { get; init; }
 
         public int DownloadCalls { get; private set; }
 
@@ -165,6 +208,11 @@ public sealed class UpdateViewModelTests
         {
             InstallCalls++;
             return Task.FromResult(InstallResult);
+        }
+
+        public Task<UpdateInfo?> GetPendingUpdateAsync(CancellationToken ct = default)
+        {
+            return Task.FromResult(PendingUpdate);
         }
     }
 }

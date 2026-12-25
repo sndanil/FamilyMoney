@@ -43,6 +43,7 @@ public sealed class InstallResultReceiver : BroadcastReceiver
                 version,
                 "Обновление установлено.",
                 DateTimeOffset.UtcNow));
+            AndroidUpdateDownloader.ClearStoredRecord();
             return;
         }
 
@@ -53,5 +54,6 @@ public sealed class InstallResultReceiver : BroadcastReceiver
             version,
             message,
             DateTimeOffset.UtcNow));
+        AndroidUpdateDownloader.ClearStoredRecord();
     }
 }

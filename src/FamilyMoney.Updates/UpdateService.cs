@@ -44,6 +44,8 @@ public interface IUpdateService
         UpdateInfo update,
         string packagePath,
         CancellationToken ct = default);
+
+    Task<UpdateInfo?> GetPendingUpdateAsync(CancellationToken ct = default);
 }
 
 public sealed class UpdateService : IUpdateService
@@ -61,6 +63,7 @@ public sealed class UpdateService : IUpdateService
     private readonly ILogger<UpdateService> _logger;
     private readonly BuildInfo _current;
     private readonly IUpdateInstaller? _installer;
+    private readonly IUpdateDownloader? _downloader;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public UpdateService(
@@ -70,7 +73,8 @@ public sealed class UpdateService : IUpdateService
         UpdateOptions options,
         ILogger<UpdateService>? logger = null,
         BuildInfo? current = null,
-        IUpdateInstaller? installer = null)
+        IUpdateInstaller? installer = null,
+        IUpdateDownloader? downloader = null)
     {
         _client = client;
         _stateStore = stateStore;
@@ -79,6 +83,7 @@ public sealed class UpdateService : IUpdateService
         _logger = logger ?? NullLogger<UpdateService>.Instance;
         _current = current ?? BuildInfo.Current;
         _installer = installer;
+        _downloader = downloader;
     }
 
     public BuildInfo CurrentVersion => _current;
@@ -115,13 +120,29 @@ public sealed class UpdateService : IUpdateService
             return new DownloadResult(DownloadStatus.Success, path, "Файл уже скачан.");
         }
 
-        var result = await _client.DownloadFileAsync(
-            update.DownloadUrl,
-            path,
-            update.Asset.Size,
-            update.Asset.Sha256,
-            progress,
-            ct);
+        var result = _downloader != null
+            ? await _downloader.DownloadAsync(update, path, progress, ct)
+            : await _client.DownloadFileAsync(
+                update.DownloadUrl,
+                path,
+                update.Asset.Size,
+                update.Asset.Sha256,
+                progress,
+                ct);
+
+        if (result.Status == DownloadStatus.Success
+            && !string.IsNullOrWhiteSpace(result.Path)
+            && !await IsPackageValidAsync(result.Path, update, ct))
+        {
+            _logger.LogWarning(
+                "Update package failed validation after download: {Version}, {Path}",
+                update.Version,
+                result.Path);
+            return new DownloadResult(
+                DownloadStatus.Failed,
+                null,
+                "Скачанный файл обновления повреждён.");
+        }
 
         if (result.Status == DownloadStatus.Success)
         {
@@ -133,6 +154,12 @@ public sealed class UpdateService : IUpdateService
         }
 
         return result;
+    }
+
+    public Task<UpdateInfo?> GetPendingUpdateAsync(CancellationToken ct = default)
+    {
+        return _downloader?.GetPendingUpdateAsync(ct)
+            ?? Task.FromResult<UpdateInfo?>(null);
     }
 
     public async Task<InstallResult> InstallAsync(

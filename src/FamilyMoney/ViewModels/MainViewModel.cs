@@ -128,6 +128,7 @@ public partial class MainViewModel : ViewModelBase
         MainInit();
 
         // Проверка не блокирует запуск и сама решает, включена ли она.
+        _ = Settings.Update.ResumePendingDownloadAsync();
         _ = Settings.Update.CheckOnStartupAsync();
     }
 

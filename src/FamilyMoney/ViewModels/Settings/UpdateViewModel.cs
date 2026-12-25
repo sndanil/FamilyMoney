@@ -143,6 +143,34 @@ public partial class UpdateViewModel : ObservableObject
         await CheckInternalAsync(userInitiated: false);
     }
 
+    /// <summary>
+    /// Продолжает фоновую загрузку (Android DownloadManager) после перезапуска
+    /// приложения или возврата из фона.
+    /// </summary>
+    public async Task ResumePendingDownloadAsync()
+    {
+        if (IsInstalling)
+        {
+            return;
+        }
+
+        try
+        {
+            var pending = await _updateService.GetPendingUpdateAsync();
+            if (pending == null || IsInstalling)
+            {
+                return;
+            }
+
+            ShowUpdate(pending, $"Продолжение загрузки версии {pending.Version}...");
+            await InstallAsync();
+        }
+        catch (Exception)
+        {
+            Status = "Не удалось продолжить загрузку обновления.";
+        }
+    }
+
     private bool CanCheck() => !IsChecking && !IsInstalling;
 
     private async Task CheckInternalAsync(bool userInitiated)
