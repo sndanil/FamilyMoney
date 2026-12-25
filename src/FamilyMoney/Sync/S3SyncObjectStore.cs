@@ -12,6 +12,10 @@ namespace FamilyMoney.Sync;
 
 public sealed class S3SyncObjectStore : ISyncObjectStore
 {
+    private const long MultipartThreshold = 8 * 1024 * 1024;
+    private const long MultipartPartSize = 8 * 1024 * 1024;
+    private const int MultipartConcurrency = 4;
+
     private readonly S3StorageConfiguration _configuration;
     private readonly ILogger<S3SyncObjectStore> _logger;
 
@@ -112,6 +116,14 @@ public sealed class S3SyncObjectStore : ISyncObjectStore
     public async Task UploadFileAsync(string key, string localFilePath, CancellationToken cancellationToken = default)
     {
         using var client = CreateS3Client(_configuration);
+        var length = new FileInfo(localFilePath).Length;
+        if (length > MultipartThreshold)
+        {
+            await UploadMultipartFileAsync(client, key, localFilePath, length, cancellationToken);
+            _logger.LogDebug("Uploaded S3 file {Key} via multipart", key);
+            return;
+        }
+
         var request = new PutObjectRequest
         {
             BucketName = _configuration.Bucket,
@@ -122,6 +134,108 @@ public sealed class S3SyncObjectStore : ISyncObjectStore
 
         await client.PutObjectAsync(request, cancellationToken);
         _logger.LogDebug("Uploaded S3 file {Key}", key);
+    }
+
+    private async Task UploadMultipartFileAsync(
+        AmazonS3Client client,
+        string key,
+        string localFilePath,
+        long length,
+        CancellationToken cancellationToken)
+    {
+        var initiated = await client.InitiateMultipartUploadAsync(
+            new InitiateMultipartUploadRequest
+            {
+                BucketName = _configuration.Bucket,
+                Key = key,
+            },
+            cancellationToken);
+
+        var uploadId = initiated.UploadId;
+        try
+        {
+            using var semaphore = new SemaphoreSlim(MultipartConcurrency);
+            var tasks = new List<Task<PartETag>>();
+            for (long offset = 0, partNumber = 1; offset < length; offset += MultipartPartSize, partNumber++)
+            {
+                var position = offset;
+                var size = Math.Min(MultipartPartSize, length - offset);
+                var number = (int)partNumber;
+
+                await semaphore.WaitAsync(cancellationToken);
+                tasks.Add(UploadPartAsync(client, key, uploadId, localFilePath, position, size, number, semaphore, cancellationToken));
+            }
+
+            var parts = await Task.WhenAll(tasks);
+            await client.CompleteMultipartUploadAsync(
+                new CompleteMultipartUploadRequest
+                {
+                    BucketName = _configuration.Bucket,
+                    Key = key,
+                    UploadId = uploadId,
+                    PartETags = parts.OrderBy(part => part.PartNumber).ToList(),
+                },
+                cancellationToken);
+        }
+        catch
+        {
+            try
+            {
+                await client.AbortMultipartUploadAsync(
+                    new AbortMultipartUploadRequest
+                    {
+                        BucketName = _configuration.Bucket,
+                        Key = key,
+                        UploadId = uploadId,
+                    },
+                    CancellationToken.None);
+            }
+            catch
+            {
+                // The original upload error is more useful than an abort error.
+            }
+
+            throw;
+        }
+    }
+
+    private async Task<PartETag> UploadPartAsync(
+        AmazonS3Client client,
+        string key,
+        string uploadId,
+        string localFilePath,
+        long filePosition,
+        long partSize,
+        int partNumber,
+        SemaphoreSlim semaphore,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await client.UploadPartAsync(
+                new UploadPartRequest
+                {
+                    BucketName = _configuration.Bucket,
+                    Key = key,
+                    UploadId = uploadId,
+                    PartNumber = partNumber,
+                    FilePath = localFilePath,
+                    FilePosition = filePosition,
+                    PartSize = partSize,
+                    UseChunkEncoding = false,
+                },
+                cancellationToken);
+
+            return new PartETag
+            {
+                PartNumber = partNumber,
+                ETag = response.ETag,
+            };
+        }
+        finally
+        {
+            semaphore.Release();
+        }
     }
 
     public async Task DownloadFileAsync(string key, string localFilePath, CancellationToken cancellationToken = default)

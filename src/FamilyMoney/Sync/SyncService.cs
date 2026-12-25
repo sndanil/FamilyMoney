@@ -832,7 +832,48 @@ public sealed class SyncService : ISyncService
         CancellationToken cancellationToken)
     {
         _repository.Checkpoint();
-        await objectStore.UploadFileAsync(snapshotKey, databasePath, cancellationToken);
+        // Upload a stable local copy instead of the live LiteDB file. A long
+        // upload otherwise keeps the database file open and can prevent the UI
+        // from opening it while the snapshot is being sent.
+        var temporaryPath = Path.Combine(
+            Path.GetTempPath(),
+            $"familymoney-snapshot-{Guid.NewGuid():N}.db");
+        try
+        {
+            await using (var source = new FileStream(
+                databasePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite,
+                bufferSize: 1024 * 1024,
+                FileOptions.Asynchronous | FileOptions.SequentialScan))
+            await using (var destination = new FileStream(
+                temporaryPath,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 1024 * 1024,
+                FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                await source.CopyToAsync(destination, cancellationToken);
+            }
+
+            await objectStore.UploadFileAsync(snapshotKey, temporaryPath, cancellationToken);
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(temporaryPath))
+                {
+                    File.Delete(temporaryPath);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not delete temporary snapshot {Path}", temporaryPath);
+            }
+        }
     }
 
     private static async Task RestoreSnapshotAsync(
